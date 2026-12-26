@@ -40,7 +40,9 @@ A [SimHub](https://www.simhubdash.com/) plugin that records Euro Truck Simulator
 
 1. In OBS, open **Tools > WebSocket Server Settings**, tick **Enable WebSocket server**, and copy the port and the password.
 2. In SimHub, open **OBS Recorder** in the left menu. Enter the PC that runs OBS (`127.0.0.1` for this one), the port and the
-   password. A field applies when you leave it or press Enter. **Link to OBS** should then say *Connected*.
+   password, and click **Save and connect**. The plugin asks OBS first: with a wrong password nothing is saved and the line below
+   says so. When OBS is closed they are saved and checked later. To change them, click **Change**; an empty password keeps the
+   saved one.
 3. Enter the names of your three scenes, spelled as in OBS. The page says so when OBS does not have one.
 4. **Watch only** is on in a new installation: the plugin sends OBS nothing. Drive a little and look at **OBS should be** on the
    page. When that is right, switch **Watch only** off.

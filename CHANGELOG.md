@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format follows
   the next job.
 - **Watch only**, on in a new installation: sends OBS nothing and logs what the plugin would do, and whether OBS did the same.
 - **Only while a program runs here**, for two PCs: records only while the program that sends the game picture runs.
-- **The password** is kept encrypted for your Windows user.
+- **Save and connect:** address, port and password are saved together, after OBS has accepted them, and the page says whether
+  they are saved and right. The password is kept encrypted for your Windows user.
 - **Properties** for dashboards: `Connected`, `Recording`, `RecordingPaused`, `Scene`, `Wanted`, `WatchOnly`, `Problem`.
 - **Updates from the plugin page**, on the *Stable* or *Pre-release* channel.
