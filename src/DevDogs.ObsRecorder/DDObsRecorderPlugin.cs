@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Windows.Controls;
 using System.Windows.Media;
 using DevDogs.ObsRecorder.Core.Hosting;
+using DevDogs.ObsRecorder.Core.Obs;
 using DevDogs.ObsRecorder.Core.Recording;
 using DevDogs.ObsRecorder.Core.Settings;
 using DevDogs.ObsRecorder.Core.Updates;
@@ -141,6 +142,10 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
     public Control GetWPFSettingsControl(PluginManager pluginManager) => new SettingsControl(
         Settings,
         ApplySettings,
+        new ConnectionForm(
+            new ObsEndpoint(Settings.Host, Settings.Port, Secret.Read(Settings.ProtectedPassword) ?? ""),
+            SaveConnection,
+            endpoint => ObsConnection.CheckAsync(endpoint, new RecorderTimings().Request)),
         () => _host is { } host ? (host.Worker.Status, host.Drive, Problem(host)) : null,
         new PageUpdates(InformationalVersion, _sharedUpdater.Value, () => Settings, RestartSimHub));
 
@@ -222,6 +227,17 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
 
         var (options, process) = Options();
         _host?.Configure(options, process);
+    }
+
+    /// <summary>Saves the connection the page's form was given, the password encrypted, and connects at once.</summary>
+    /// <param name="endpoint">The connection.</param>
+    private void SaveConnection(ObsEndpoint endpoint)
+    {
+        Settings.Host = endpoint.Host;
+        Settings.Port = endpoint.Port;
+        Settings.ProtectedPassword = Secret.Protect(endpoint.Password);
+        ApplySettings();
+        _host?.Worker.ConnectNow();
     }
 
     /// <summary>

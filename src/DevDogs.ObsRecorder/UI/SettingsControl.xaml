@@ -3,7 +3,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:styles="clr-namespace:SimHub.Plugins.Styles;assembly=SimHub.Plugins">
   <!-- Laid out like the other DevDogs pages: SimHub's own controls, a version line and update notice on top, foldable
-       sections, every row's label in a 248 px column. Every change applies at once: there is no Save. -->
+       sections, every row's label in a 248 px column. Every change applies at once, but for the connection: OBS can only
+       judge address, port and password together, so they have one button. -->
   <UserControl.Resources>
     <Style x:Key="Label" TargetType="TextBlock">
       <Setter Property="VerticalAlignment" Value="Center" />
@@ -110,21 +111,42 @@
                     <RowDefinition Height="40" />
                     <RowDefinition Height="40" />
                     <RowDefinition Height="40" />
+                    <RowDefinition Height="Auto" MinHeight="28" />
                   </Grid.RowDefinitions>
                   <TextBlock Grid.Row="0" Style="{StaticResource Label}" Text="PC name or address"
                              ToolTip="The PC that runs OBS. 127.0.0.1 is this PC." />
-                  <TextBox Grid.Row="0" Grid.Column="1" Style="{StaticResource Field}"
-                           Text="{Binding Host, NotifyOnSourceUpdated=True}" />
+                  <TextBox x:Name="HostField" Grid.Row="0" Grid.Column="1" Style="{StaticResource Field}"
+                           TextChanged="ConnectionField_Changed" KeyDown="ConnectionField_KeyDown" />
+                  <TextBlock x:Name="HostText" Grid.Row="0" Style="{StaticResource Value}" />
                   <TextBlock Grid.Row="1" Style="{StaticResource Label}" Text="Port" ToolTip="4455 unless you changed it in OBS." />
-                  <TextBox Grid.Row="1" Grid.Column="1" Style="{StaticResource Field}"
-                           Text="{Binding Port, NotifyOnSourceUpdated=True}" />
+                  <TextBox x:Name="PortField" Grid.Row="1" Grid.Column="1" Style="{StaticResource Field}"
+                           TextChanged="ConnectionField_Changed" KeyDown="ConnectionField_KeyDown" />
+                  <TextBlock x:Name="PortText" Grid.Row="1" Style="{StaticResource Value}" />
                   <TextBlock Grid.Row="2" Style="{StaticResource Label}" Text="Password"
-                             ToolTip="Kept encrypted for your Windows user. It is never shown again and never written to a log." />
+                             ToolTip="Kept encrypted for your Windows user. A saved password is never shown again and never written to a log." />
                   <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
+                    <!-- WPF's password box cannot show its text: the eye swaps it for a text box. -->
                     <PasswordBox x:Name="PasswordField" Width="200" Height="28" Padding="4,0" VerticalContentAlignment="Center"
-                                 LostKeyboardFocus="PasswordField_LostKeyboardFocus" KeyDown="PasswordField_KeyDown" />
-                    <TextBlock x:Name="PasswordNote" Margin="12,0,0,0" VerticalAlignment="Center" Opacity="0.7" />
+                                 PasswordChanged="ConnectionField_Changed" KeyDown="ConnectionField_KeyDown" />
+                    <TextBox x:Name="ShownPasswordField" Style="{StaticResource Field}" Visibility="Collapsed"
+                             TextChanged="ConnectionField_Changed" KeyDown="ConnectionField_KeyDown" />
+                    <styles:SHButtonSecondary x:Name="EyeButton" Width="32" Height="28" Padding="0" Margin="4,0,0,0"
+                                              VerticalAlignment="Center" VerticalContentAlignment="Center"
+                                              FontFamily="Segoe MDL2 Assets" FontSize="14" Content="&#xE7B3;" ToolTip="Show or hide what you type"
+                                              AutomationProperties.Name="Show or hide the password" Click="EyeButton_Click" />
+                    <TextBlock x:Name="PasswordText" Width="200" VerticalAlignment="Center" />
+                    <styles:SHButtonPrimary x:Name="ConnectButton" Content="Save and connect" MinWidth="90" Margin="12,0,0,0"
+                                            Height="28" Padding="12,0" VerticalAlignment="Center" VerticalContentAlignment="Center"
+                                            Click="ConnectButton_Click" />
+                    <styles:SHButtonSecondary x:Name="ChangeButton" Content="Change" MinWidth="90" Margin="12,0,0,0"
+                                              Height="28" Padding="12,0" VerticalAlignment="Center" VerticalContentAlignment="Center"
+                                              Click="ChangeButton_Click" />
+                    <styles:SHButtonSecondary x:Name="CancelButton" Content="Cancel" MinWidth="90" Margin="12,0,0,0"
+                                              Height="28" Padding="12,0" VerticalAlignment="Center" VerticalContentAlignment="Center"
+                                              Click="CancelButton_Click" />
                   </StackPanel>
+                  <TextBlock x:Name="ConnectionNote" Grid.Row="3" Style="{StaticResource Value}" VerticalAlignment="Top"
+                             AutomationProperties.LiveSetting="Polite" />
                 </Grid>
               </styles:SHSubSection>
               <styles:SHSubSection Title="Scenes">

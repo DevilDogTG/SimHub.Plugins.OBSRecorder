@@ -104,6 +104,27 @@ public sealed class ObsConnection : IDisposable
     }
 
     /// <summary>
+    /// Tries whether OBS lets the plugin in, and leaves again. For the page: it never blocks the caller, since
+    /// .NET Framework looks up names on the thread that connects.
+    /// </summary>
+    /// <param name="endpoint">Where OBS is.</param>
+    /// <param name="limit">How long it may take.</param>
+    /// <returns>The failure, or <see langword="null"/> when OBS let the plugin in.</returns>
+    public static Task<ObsException?> CheckAsync(ObsEndpoint endpoint, TimeSpan limit) => Task.Run(async () =>
+    {
+        try
+        {
+            var connection = await OpenAsync(endpoint, limit, CancellationToken.None).ConfigureAwait(false);
+            await connection.CloseAsync().ConfigureAwait(false);
+            return (ObsException?)null;
+        }
+        catch (ObsException ex)
+        {
+            return ex;
+        }
+    });
+
+    /// <summary>
     /// OBS's version.
     /// </summary>
     /// <param name="cancellationToken">Cancels the request.</param>

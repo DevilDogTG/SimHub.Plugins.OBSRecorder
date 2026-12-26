@@ -39,6 +39,9 @@ public sealed class RecorderWorker : IDisposable
     private int _wantedVersion;
     private int _jobVersion;
 
+    // Set by ConnectNow on any thread, cleared by the worker.
+    private volatile bool _hurry;
+
     // Only the worker's own task changes these; Own reads the first from any thread.
     private readonly HashSet<string> _missingScenes = new(StringComparer.Ordinal);
     private volatile OwnRecording? _own;
@@ -70,7 +73,7 @@ public sealed class RecorderWorker : IDisposable
         _log = log;
         _timings = timings ?? new RecorderTimings();
         _wanted = WantedState.From(_drive, options.Scenes);
-        _status = new RecorderStatus(LinkState.NotSetUp, null, null, null, _wanted, null, null, options.WatchOnly, 0, 0);
+        _status = new RecorderStatus(LinkState.NotSetUp, null, null, null, _wanted, null, null, null, options.WatchOnly, 0, 0);
         _running = Task.Run(RunAsync);
     }
 
@@ -120,6 +123,15 @@ public sealed class RecorderWorker : IDisposable
         }
 
         SetStatus(s => s with { Wanted = wanted, WatchOnly = options.WatchOnly, Matches = 0, Differences = 0 });
+        _wake.Set();
+    }
+
+    /// <summary>
+    /// Connects without waiting for the next try, for a user who just said that OBS is there.
+    /// </summary>
+    public void ConnectNow()
+    {
+        _hurry = true;
         _wake.Set();
     }
 
@@ -193,12 +205,13 @@ public sealed class RecorderWorker : IDisposable
         var failures = 0;
         while (!_stop.IsCancellationRequested)
         {
+            _hurry = false; // before the settings are read: a call after this counts for the next wait
             var (options, version) = CurrentOptions();
             try
             {
                 if (options.Endpoint.Host.Trim().Length == 0)
                 {
-                    SetStatus(s => s with { Link = LinkState.NotSetUp, LinkProblem = null, Problem = null });
+                    SetStatus(s => s with { Link = LinkState.NotSetUp, LinkProblem = null, LinkFailure = null, Problem = null });
                     await _wake.WaitAsync(Timeout.InfiniteTimeSpan, _stop.Token).ConfigureAwait(false);
                     continue;
                 }
@@ -256,17 +269,25 @@ public sealed class RecorderWorker : IDisposable
         }
 
         _stopping = false;
-        SetStatus(s => s with { Link = LinkState.Away, LinkProblem = problem, Problem = null, Scene = null, Recording = null });
+        SetStatus(s => s with
+        {
+            Link = LinkState.Away,
+            LinkProblem = problem,
+            LinkFailure = (ex as ObsException)?.Failure,
+            Problem = null,
+            Scene = null,
+            Recording = null,
+        });
     }
 
-    /// <summary>Waits before the next try: longer after each failure, shorter in a game, not at all after new settings.</summary>
+    /// <summary>Waits before the next try: longer after each failure, shorter in a game, not at all after new settings or <see cref="ConnectNow"/>.</summary>
     /// <param name="failures">How many tries failed in a row.</param>
     /// <param name="optionsVersion">The settings of the last try.</param>
     /// <returns>A task that completes when it is time.</returns>
     private async Task WaitToReconnectAsync(int failures, int optionsVersion)
     {
         var start = DateTime.UtcNow;
-        while (CurrentOptions().Version == optionsVersion)
+        while (CurrentOptions().Version == optionsVersion && !_hurry)
         {
             var longest = CurrentWanted().Wanted.Active ? _timings.LongestReconnectInGame : _timings.LongestReconnect;
             var wait = TimeSpan.FromMilliseconds(Math.Min(
@@ -360,7 +381,7 @@ public sealed class RecorderWorker : IDisposable
             _log.Warn(problem);
         }
 
-        SetStatus(s => s with { Link = LinkState.Connected, ObsVersion = obsVersion, LinkProblem = null, Problem = problem });
+        SetStatus(s => s with { Link = LinkState.Connected, ObsVersion = obsVersion, LinkProblem = null, LinkFailure = null, Problem = problem });
     }
 
     /// <summary>Notes which of the three scenes OBS does not have.</summary>

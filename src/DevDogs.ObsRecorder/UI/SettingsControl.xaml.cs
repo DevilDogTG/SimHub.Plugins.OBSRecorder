@@ -10,8 +10,8 @@ using DevDogs.ObsRecorder.Core.Settings;
 namespace DevDogs.ObsRecorder.UI;
 
 /// <summary>
-/// The plugin's page in SimHub. The fields are bound to the settings; each change is applied at once. The live status is
-/// read twice a second while the page is shown.
+/// The plugin's page in SimHub. The fields are bound to the settings and each change is applied at once, but for the
+/// connection form. The live status is read twice a second while the page is shown.
 /// </summary>
 public partial class SettingsControl : UserControl
 {
@@ -25,22 +25,25 @@ public partial class SettingsControl : UserControl
     /// </summary>
     /// <param name="settings">The settings to show and change.</param>
     /// <param name="apply">Saves the settings and puts them into effect.</param>
+    /// <param name="connection">The form for OBS's address, port and password.</param>
     /// <param name="read">Reads how things stand; <see langword="null"/> while the plugin is not running.</param>
     /// <param name="updates">The update check and install.</param>
     internal SettingsControl(
         PluginSettings settings,
         Action apply,
+        ConnectionForm connection,
         Func<(RecorderStatus Status, DriveState Drive, string? Problem)?> read,
         PageUpdates updates)
     {
         _settings = settings;
         _apply = apply;
+        _connection = connection;
         _read = read;
         _updates = updates;
         DataContext = settings;
         InitializeComponent();
         InitializeUpdates();
-        ShowPasswordNote();
+        FillConnection();
         Binding.AddSourceUpdatedHandler(this, (_, _) => Changed());
         AddHandler(KeyDownEvent, new KeyEventHandler(CommitOnEnter));
         _timer.Tick += (_, _) => ShowStatus();
@@ -92,6 +95,8 @@ public partial class SettingsControl : UserControl
             return;
         }
 
+        _connection.Observe(status.Link, status.LinkFailure);
+        ShowConnectionNote();
         LinkText.Text = status.Link switch
         {
             LinkState.Connected => "Connected, OBS " + status.ObsVersion,
@@ -119,38 +124,4 @@ public partial class SettingsControl : UserControl
         RecordingMode.Paused => "Recording, paused",
         _ => "Not recording",
     } + ", on scene " + scene;
-
-    /// <summary>Says whether a password is saved, without showing it.</summary>
-    private void ShowPasswordNote() =>
-        PasswordNote.Text = _settings.ProtectedPassword.Length > 0 ? "Saved. Type a new one to replace it." : "None saved.";
-
-    /// <summary>Applies the password when its field is left.</summary>
-    /// <param name="sender">The field.</param>
-    /// <param name="e">Not used.</param>
-    private void PasswordField_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) => TakePassword();
-
-    /// <summary>Applies the password on Enter.</summary>
-    /// <param name="sender">The field.</param>
-    /// <param name="e">The key.</param>
-    private void PasswordField_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-        {
-            TakePassword();
-        }
-    }
-
-    /// <summary>Encrypts and saves the typed password and empties the field.</summary>
-    private void TakePassword()
-    {
-        if (PasswordField.Password.Length == 0)
-        {
-            return;
-        }
-
-        _settings.ProtectedPassword = Secret.Protect(PasswordField.Password);
-        PasswordField.Clear();
-        ShowPasswordNote();
-        Changed();
-    }
 }

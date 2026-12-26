@@ -38,6 +38,7 @@ public sealed record RecorderOptions(
 /// <param name="Recording">What OBS's recording did when last asked.</param>
 /// <param name="Wanted">What OBS should be doing.</param>
 /// <param name="LinkProblem">Why there is no link.</param>
+/// <param name="LinkFailure">The kind of <paramref name="LinkProblem"/>, when it is a known one.</param>
 /// <param name="Problem">What OBS did not do, or lacks.</param>
 /// <param name="WatchOnly">Whether the plugin only watches.</param>
 /// <param name="Matches">Watch only: how often OBS did what the plugin would have done.</param>
@@ -49,6 +50,7 @@ public sealed record RecorderStatus(
     RecordingMode? Recording,
     WantedState Wanted,
     string? LinkProblem,
+    ObsFailure? LinkFailure,
     string? Problem,
     bool WatchOnly,
     int Matches,
