@@ -1,0 +1,647 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using DevDogs.ObsRecorder.Core.Obs;
+
+namespace DevDogs.ObsRecorder.Core.Recording;
+
+/// <summary>
+/// Keeps the link to OBS and brings OBS to the wanted state (docs/adr/ADR-0003). One task does all of it, one step at a
+/// time, so commands cannot overtake each other and a slow OBS costs no threads; callers only leave a note and go on.
+/// It acts when the wanted state changes and when the link comes back, and otherwise leaves OBS alone.
+/// </summary>
+public sealed class RecorderWorker : IDisposable
+{
+    /// <summary>How often a refused command is tried.</summary>
+    private const int Tries = 3;
+
+    /// <summary>More steps than any way to the wanted state needs; ends a round that OBS keeps undoing.</summary>
+    private const int MostSteps = 20;
+
+    private readonly RecorderTimings _timings;
+    private readonly IRecorderLog _log;
+    private readonly Action<OwnRecording?> _remember;
+    private readonly CancellationTokenSource _stop = new();
+    private readonly AsyncSignal _wake = new();
+    private readonly ConcurrentQueue<RecordingChange> _changes = new();
+    private readonly object _gate = new();
+    private readonly Task _running;
+
+    // Written under _gate by any thread.
+    private RecorderOptions _options;
+    private DriveState _drive = DriveState.Nothing;
+    private WantedState _wanted;
+    private RecorderStatus _status;
+    private int _optionsVersion;
+    private int _wantedVersion;
+    private int _jobVersion;
+
+    // Only the worker's own task touches these.
+    private readonly HashSet<string> _missingScenes = new(StringComparer.Ordinal);
+    private OwnRecording? _own;
+    private RecordingMode? _reported;
+    private int? _heldOffJob;
+    private DateTime _heldOffAt;
+    private bool _stopping;
+    private int _settledVersion;
+    private string? _lastLinkProblem;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="RecorderWorker"/> class and starts it.
+    /// </summary>
+    /// <param name="options">The settings.</param>
+    /// <param name="own">The recording the plugin had started when SimHub last ran, if any.</param>
+    /// <param name="remember">Keeps the plugin's own recording for the next run; called from any thread.</param>
+    /// <param name="log">Where to write what happens.</param>
+    /// <param name="timings">The waiting times; the usual ones when <see langword="null"/>.</param>
+    public RecorderWorker(
+        RecorderOptions options,
+        OwnRecording? own,
+        Action<OwnRecording?> remember,
+        IRecorderLog log,
+        RecorderTimings? timings = null)
+    {
+        _options = options;
+        _own = own;
+        _remember = remember;
+        _log = log;
+        _timings = timings ?? new RecorderTimings();
+        _wanted = WantedState.From(_drive, options.Scenes);
+        _status = new RecorderStatus(LinkState.NotSetUp, null, null, null, _wanted, null, null, options.WatchOnly, 0, 0);
+        _running = Task.Run(RunAsync);
+    }
+
+    /// <summary>Raised after <see cref="Status"/> changes, on any thread.</summary>
+    public event EventHandler? StatusChanged;
+
+    /// <summary>Gets how things stand.</summary>
+    public RecorderStatus Status
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _status;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Takes new settings; the link is made again when they differ.
+    /// </summary>
+    /// <param name="options">The settings.</param>
+    public void Configure(RecorderOptions options)
+    {
+        lock (_gate)
+        {
+            if (options == _options)
+            {
+                return;
+            }
+
+            _options = options;
+            _optionsVersion++;
+            SetWanted();
+        }
+
+        SetStatus(s => s with { WatchOnly = options.WatchOnly, Matches = 0, Differences = 0 });
+        _wake.Set();
+    }
+
+    /// <summary>
+    /// Takes what the player is doing. Returns at once; safe to call from SimHub's update.
+    /// </summary>
+    /// <param name="drive">What the player is doing.</param>
+    public void Observe(DriveState drive)
+    {
+        WantedState wanted;
+        lock (_gate)
+        {
+            if (drive == _drive)
+            {
+                return;
+            }
+
+            if (_drive.OnJob && !drive.OnJob)
+            {
+                _jobVersion++; // the next job may record again after a stop by hand
+            }
+
+            _drive = drive;
+            if (!SetWanted())
+            {
+                return;
+            }
+
+            wanted = _wanted;
+        }
+
+        SetStatus(s => s with { Wanted = wanted });
+        _wake.Set();
+    }
+
+    /// <summary>
+    /// Ends the link. A recording goes on in OBS: SimHub may only be restarting, and the plugin takes it up again.
+    /// </summary>
+    public void Dispose()
+    {
+        _stop.Cancel();
+        try
+        {
+            _running.Wait(TimeSpan.FromSeconds(2));
+        }
+        catch (AggregateException)
+        {
+            // Reported by the worker itself.
+        }
+    }
+
+    /// <summary>Works out the wanted state again; the caller holds the gate.</summary>
+    /// <returns><see langword="true"/> when it changed.</returns>
+    private bool SetWanted()
+    {
+        var wanted = WantedState.From(_drive, _options.Scenes);
+        if (wanted == _wanted)
+        {
+            return false;
+        }
+
+        _wanted = wanted;
+        _wantedVersion++;
+        return true;
+    }
+
+    /// <summary>The worker: connect, serve, and connect again until disposed.</summary>
+    /// <returns>A task that completes when the worker has ended.</returns>
+    private async Task RunAsync()
+    {
+        var failures = 0;
+        while (!_stop.IsCancellationRequested)
+        {
+            var (options, version) = CurrentOptions();
+            try
+            {
+                if (options.Endpoint.Host.Trim().Length == 0)
+                {
+                    SetStatus(s => s with { Link = LinkState.NotSetUp, LinkProblem = null, Problem = null });
+                    await _wake.WaitAsync(Timeout.InfiniteTimeSpan, _stop.Token).ConfigureAwait(false);
+                    continue;
+                }
+
+                var connection = await ObsConnection.OpenAsync(options.Endpoint, _timings.Request, _stop.Token).ConfigureAwait(false);
+                try
+                {
+                    failures = 0;
+                    await ServeAsync(connection, options, version).ConfigureAwait(false);
+                }
+                finally
+                {
+                    await connection.CloseAsync().ConfigureAwait(false);
+                }
+
+                continue; // new settings: connect again at once
+            }
+            catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                // Any failure ends this link only; the worker itself must go on for as long as SimHub runs.
+                LinkLost(ex);
+            }
+
+            try
+            {
+                await WaitToReconnectAsync(++failures, version).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+
+        _remember(_own); // with the length last seen, so the next run knows it again
+    }
+
+    /// <summary>Notes that there is no link; the same problem is logged once, not on every try.</summary>
+    /// <param name="ex">Why.</param>
+    private void LinkLost(Exception ex)
+    {
+        var problem = ex is ObsException ? ex.Message : $"{ex.GetType().Name}: {ex.Message}";
+        if (_lastLinkProblem != problem)
+        {
+            _lastLinkProblem = problem;
+            _log.Warn("No link to OBS: " + problem);
+        }
+
+        if (_heldOffJob is not null && DateTime.UtcNow - _heldOffAt <= _timings.ClosingStop)
+        {
+            _heldOffJob = null; // the recording ended because OBS closed, not because someone stopped it
+        }
+
+        _stopping = false;
+        SetStatus(s => s with { Link = LinkState.Away, LinkProblem = problem, Problem = null, Scene = null, Recording = null });
+    }
+
+    /// <summary>Waits before the next try: longer after each failure, shorter in a game, not at all after new settings.</summary>
+    /// <param name="failures">How many tries failed in a row.</param>
+    /// <param name="optionsVersion">The settings of the last try.</param>
+    /// <returns>A task that completes when it is time.</returns>
+    private async Task WaitToReconnectAsync(int failures, int optionsVersion)
+    {
+        var start = DateTime.UtcNow;
+        while (CurrentOptions().Version == optionsVersion)
+        {
+            var longest = CurrentWanted().Wanted.Active ? _timings.LongestReconnectInGame : _timings.LongestReconnect;
+            var wait = TimeSpan.FromMilliseconds(Math.Min(
+                longest.TotalMilliseconds,
+                _timings.FirstReconnect.TotalMilliseconds * Math.Pow(2, Math.Min(failures - 1, 10))));
+            var left = start + wait - DateTime.UtcNow;
+            if (left <= TimeSpan.Zero)
+            {
+                return;
+            }
+
+            await _wake.WaitAsync(left, _stop.Token).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Serves one connection until it ends or the settings change.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="options">The settings it was made with.</param>
+    /// <param name="optionsVersion">Their version.</param>
+    /// <returns>A task that completes when the settings have changed.</returns>
+    /// <exception cref="ObsException">The connection ended.</exception>
+    private async Task ServeAsync(
+        ObsConnection connection,
+        RecorderOptions options,
+        int optionsVersion)
+    {
+        while (_changes.TryDequeue(out _))
+        {
+            // Reports of an earlier connection.
+        }
+
+        connection.RecordingChanged += change =>
+        {
+            _changes.Enqueue(change);
+            _wake.Set();
+        };
+        _ = connection.Closed.ContinueWith(_ => _wake.Set(), TaskScheduler.Default);
+
+        await GreetAsync(connection, options).ConfigureAwait(false);
+        var due = CurrentWanted().Wanted.Active || _own is not null;
+        while (CurrentOptions().Version == optionsVersion)
+        {
+            _stop.Token.ThrowIfCancellationRequested();
+            if (connection.Closed.IsCompleted)
+            {
+                throw await connection.Closed.ConfigureAwait(false);
+            }
+
+            TakeChanges(options.WatchOnly);
+            var (_, version) = CurrentWanted();
+            if (due || version != _settledVersion)
+            {
+                due = false;
+                if (options.WatchOnly)
+                {
+                    await CompareAsync(connection, version).ConfigureAwait(false);
+                }
+                else
+                {
+                    await BringAboutAsync(connection).ConfigureAwait(false);
+                }
+
+                _settledVersion = version;
+                continue;
+            }
+
+            await LookAsync(connection).ConfigureAwait(false);
+            await _wake.WaitAsync(_timings.Look, _stop.Token).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Reads what a new connection has to know: version, scenes, and whether the open recording is the plugin's own.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="options">The settings.</param>
+    /// <returns>A task that completes when it is known.</returns>
+    private async Task GreetAsync(ObsConnection connection, RecorderOptions options)
+    {
+        var obsVersion = await connection.GetVersionAsync(_stop.Token).ConfigureAwait(false);
+        await ReadScenesAsync(connection).ConfigureAwait(false);
+        var recording = await connection.GetRecordingAsync(_stop.Token).ConfigureAwait(false);
+        if (_own is not null && (recording.Mode == RecordingMode.Off || !_own.CanBe(recording.Length, DateTime.UtcNow)))
+        {
+            Disown();
+        }
+
+        var problem = MissingScenes();
+        _lastLinkProblem = null;
+        _log.Info($"Connected to OBS {obsVersion}{(options.WatchOnly ? ", watching only" : "")}{(_own is null ? "" : "; its recording is this plugin's")}.");
+        if (problem is not null)
+        {
+            _log.Warn(problem);
+        }
+
+        SetStatus(s => s with { Link = LinkState.Connected, ObsVersion = obsVersion, LinkProblem = null, Problem = problem });
+    }
+
+    /// <summary>Notes which of the three scenes OBS does not have.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <returns>A task that completes when it is known.</returns>
+    private async Task ReadScenesAsync(ObsConnection connection)
+    {
+        var names = CurrentOptions().Options.Scenes;
+        var scenes = await connection.GetScenesAsync(_stop.Token).ConfigureAwait(false);
+        _missingScenes.Clear();
+        _missingScenes.UnionWith(new[] { names.Driving, names.Paused, names.Stopped }.Except(scenes));
+    }
+
+    /// <summary>The problem to show for scenes OBS does not have.</summary>
+    /// <returns>The text, or <see langword="null"/> when it has them all.</returns>
+    private string? MissingScenes() =>
+        _missingScenes.Count == 0 ? null : "OBS has no scene named " + string.Join(" or ", _missingScenes) + ".";
+
+    /// <summary>Brings OBS to the wanted state, following it when it changes on the way.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <returns>A task that completes when OBS is there, or refused.</returns>
+    private async Task BringAboutAsync(ObsConnection connection)
+    {
+        if (_missingScenes.Count > 0)
+        {
+            await ReadScenesAsync(connection).ConfigureAwait(false); // it may have been added since
+        }
+
+        if (_heldOffJob != CurrentJob())
+        {
+            SetStatus(s => s with { Problem = MissingScenes() });
+        }
+
+        var refusals = 0;
+        for (var i = 0; i < MostSteps; i++)
+        {
+            TakeChanges(false);
+            var (wanted, _) = CurrentWanted();
+            var (scene, recording) = await LookAsync(connection).ConfigureAwait(false);
+            var step = RecordingPlan.Next(wanted.Recording, recording.Mode, _own is not null, _heldOffJob == CurrentJob());
+
+            // The recording should show neither the paused nor the stopped scene: leave the recording first, then the scene.
+            if (scene != wanted.Scene && !_missingScenes.Contains(wanted.Scene) && step is not (RecordingStep.Stop or RecordingStep.Pause))
+            {
+                await SwitchSceneAsync(connection, wanted.Scene).ConfigureAwait(false);
+                continue;
+            }
+
+            if (step == RecordingStep.None)
+            {
+                return;
+            }
+
+            try
+            {
+                if (!await StepAsync(connection, step).ConfigureAwait(false))
+                {
+                    return; // reported; trying again would only send the same command twice
+                }
+
+                refusals = 0;
+            }
+            catch (ObsException ex) when (ex.Failure == ObsFailure.Refused)
+            {
+                if (++refusals == Tries)
+                {
+                    Report(ex.Message);
+                    return;
+                }
+
+                await Task.Delay(_timings.RefusedRetry, _stop.Token).ConfigureAwait(false);
+            }
+        }
+
+        Report("OBS did not stay in the wanted state.");
+    }
+
+    /// <summary>Switches the scene; a scene OBS does not have is reported and not asked for again on this link.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="scene">The scene.</param>
+    /// <returns>A task that completes when it is done.</returns>
+    private async Task SwitchSceneAsync(ObsConnection connection, string scene)
+    {
+        try
+        {
+            await connection.SetSceneAsync(scene, _stop.Token).ConfigureAwait(false);
+            _log.Info($"Scene {scene}.");
+        }
+        catch (ObsException ex) when (ex.Failure == ObsFailure.Refused)
+        {
+            _missingScenes.Add(scene);
+            Report(ex.Code == ObsException.NotFoundCode ? $"OBS has no scene named {scene}." : ex.Message);
+        }
+    }
+
+    /// <summary>Sends one recording command and waits until OBS reports that it is done.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="step">The command.</param>
+    /// <returns><see langword="true"/> when OBS reported a change, <see langword="false"/> when it took too long.</returns>
+    private async Task<bool> StepAsync(ObsConnection connection, RecordingStep step)
+    {
+        _reported = null;
+        _stopping = step == RecordingStep.Stop;
+        try
+        {
+            await connection.SendAsync(step, _stop.Token).ConfigureAwait(false);
+        }
+        catch (ObsException)
+        {
+            _stopping = false;
+            throw;
+        }
+
+        _log.Info($"{step} recording.");
+        if (step == RecordingStep.Start)
+        {
+            _own = new OwnRecording(DateTime.UtcNow, TimeSpan.Zero);
+            _remember(_own);
+        }
+
+        // Asking again too early would find the old state and send the command twice.
+        var end = DateTime.UtcNow + (step == RecordingStep.Stop ? _timings.Stop : _timings.Change);
+        while (_reported is null)
+        {
+            var left = end - DateTime.UtcNow;
+            if (left <= TimeSpan.Zero)
+            {
+                Report($"OBS did not report that its recording did {step.ToString().ToLowerInvariant()}.");
+                return false;
+            }
+
+            await _wake.WaitAsync(left, _stop.Token).ConfigureAwait(false);
+            if (connection.Closed.IsCompleted)
+            {
+                throw await connection.Closed.ConfigureAwait(false);
+            }
+
+            TakeChanges(false);
+        }
+
+        return true;
+    }
+
+    /// <summary>Takes OBS's reports. A stop that nobody asked for holds recording off until the next job.</summary>
+    /// <param name="watchOnly">Whether the plugin only watches; then nothing is its own.</param>
+    private void TakeChanges(bool watchOnly)
+    {
+        while (_changes.TryDequeue(out var change))
+        {
+            _reported = change.Mode;
+            SetStatus(s => s with { Recording = change.Mode });
+            if (watchOnly || change.Mode != RecordingMode.Off)
+            {
+                continue;
+            }
+
+            if (_stopping)
+            {
+                _log.Info($"Recording saved{FileName(change.File)}.");
+            }
+            else if (_own is not null)
+            {
+                _heldOffJob = CurrentJob();
+                _heldOffAt = DateTime.UtcNow;
+                Report("The recording was stopped in OBS. It starts again with the next job.");
+            }
+
+            _stopping = false;
+            Disown();
+        }
+    }
+
+    /// <summary>Asks OBS for its scene and recording, and keeps the length of the plugin's own recording.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <returns>The scene and the recording.</returns>
+    private async Task<(string Scene, RecordingStatus Recording)> LookAsync(ObsConnection connection)
+    {
+        var scene = await connection.GetSceneAsync(_stop.Token).ConfigureAwait(false);
+        var recording = await connection.GetRecordingAsync(_stop.Token).ConfigureAwait(false);
+        if (_own is not null && recording.Mode != RecordingMode.Off)
+        {
+            _own = _own with { Seen = recording.Length };
+        }
+
+        SetStatus(s => s with { Scene = scene, Recording = recording.Mode });
+        return (scene, recording);
+    }
+
+    /// <summary>Watch only: lets the current recording setup do its work, then compares and logs.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="version">The wanted state's version.</param>
+    /// <returns>A task that completes when it is compared, or the wanted state has changed again.</returns>
+    private async Task CompareAsync(ObsConnection connection, int version)
+    {
+        var (wanted, _) = CurrentWanted();
+        _log.Info($"Watch only: would bring OBS to {wanted}.");
+        var end = DateTime.UtcNow + _timings.WatchSettle;
+        while (DateTime.UtcNow < end)
+        {
+            await _wake.WaitAsync(Longer(end - DateTime.UtcNow), _stop.Token).ConfigureAwait(false);
+            if (connection.Closed.IsCompleted || CurrentWanted().Version != version)
+            {
+                return;
+            }
+        }
+
+        var (scene, recording) = await LookAsync(connection).ConfigureAwait(false);
+        if (scene == wanted.Scene && recording.Mode == wanted.Recording)
+        {
+            _log.Info("Watch only: OBS is there.");
+            SetStatus(s => s with { Matches = s.Matches + 1 });
+        }
+        else
+        {
+            _log.Warn($"Watch only: OBS differs, it is {recording.Mode} on {scene}.");
+            SetStatus(s => s with { Differences = s.Differences + 1 });
+        }
+    }
+
+    /// <summary>No recording is the plugin's own any more.</summary>
+    private void Disown()
+    {
+        if (_own is not null)
+        {
+            _own = null;
+            _remember(null);
+        }
+    }
+
+    /// <summary>Logs a problem and shows it on the page.</summary>
+    /// <param name="problem">The problem.</param>
+    private void Report(string problem)
+    {
+        _log.Warn(problem);
+        SetStatus(s => s with { Problem = problem });
+    }
+
+    /// <summary>The settings in effect.</summary>
+    /// <returns>The settings and their version.</returns>
+    private (RecorderOptions Options, int Version) CurrentOptions()
+    {
+        lock (_gate)
+        {
+            return (_options, _optionsVersion);
+        }
+    }
+
+    /// <summary>The wanted state in effect.</summary>
+    /// <returns>The state and its version.</returns>
+    private (WantedState Wanted, int Version) CurrentWanted()
+    {
+        lock (_gate)
+        {
+            return (_wanted, _wantedVersion);
+        }
+    }
+
+    /// <summary>The number of the current job.</summary>
+    /// <returns>A number that changes when a job ends.</returns>
+    private int CurrentJob()
+    {
+        lock (_gate)
+        {
+            return _jobVersion;
+        }
+    }
+
+    /// <summary>Changes the status and raises <see cref="StatusChanged"/> when it differs.</summary>
+    /// <param name="next">Makes the new status from the old one.</param>
+    private void SetStatus(Func<RecorderStatus, RecorderStatus> next)
+    {
+        lock (_gate)
+        {
+            var status = next(_status);
+            if (status == _status)
+            {
+                return;
+            }
+
+            _status = status;
+        }
+
+        StatusChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>A span that is not negative.</summary>
+    /// <param name="span">The span.</param>
+    /// <returns>The span, or zero.</returns>
+    private static TimeSpan Longer(TimeSpan span) => span < TimeSpan.Zero ? TimeSpan.Zero : span;
+
+    /// <summary>A file's name without its folder, for the log.</summary>
+    /// <param name="path">The path as OBS gave it.</param>
+    /// <returns>The name in the form <c>: name</c>, or nothing.</returns>
+    private static string FileName(string? path) =>
+        path is null or "" ? "" : ": " + path.Substring(path.LastIndexOfAny(['/', '\\']) + 1);
+}

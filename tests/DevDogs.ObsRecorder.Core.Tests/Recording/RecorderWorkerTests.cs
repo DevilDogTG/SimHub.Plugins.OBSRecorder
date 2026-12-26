@@ -1,0 +1,378 @@
+using System;
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading.Tasks;
+using AwesomeAssertions;
+using DevDogs.ObsRecorder.Core.Obs;
+using DevDogs.ObsRecorder.Core.Recording;
+using DevDogs.ObsRecorder.Core.Tests.Obs;
+using Xunit;
+
+namespace DevDogs.ObsRecorder.Core.Tests.Recording;
+
+public sealed class RecorderWorkerTests : IDisposable
+{
+    private static readonly SceneNames _scenes = new("Drive", "Pause", "Stop");
+
+    private static readonly RecorderTimings _quick = new()
+    {
+        Request = TimeSpan.FromMilliseconds(400),
+        Change = TimeSpan.FromMilliseconds(600),
+        Stop = TimeSpan.FromMilliseconds(600),
+        RefusedRetry = TimeSpan.FromMilliseconds(20),
+        Look = TimeSpan.FromMilliseconds(100),
+        FirstReconnect = TimeSpan.FromMilliseconds(50),
+        LongestReconnect = TimeSpan.FromMilliseconds(200),
+        LongestReconnectInGame = TimeSpan.FromMilliseconds(100),
+        WatchSettle = TimeSpan.FromMilliseconds(200),
+    };
+
+    private static readonly DriveState _noGame = DriveState.Nothing;
+    private static readonly DriveState _driving = new(true, false, false, true);
+    private static readonly DriveState _onJob = new(true, true, false, true);
+    private static readonly DriveState _jobPaused = new(true, true, true, true);
+
+    private readonly Log _log = new();
+    private FakeObs _obs = new();
+    private OwnRecording? _kept;
+    private RecorderWorker? _worker;
+
+    public void Dispose()
+    {
+        _worker?.Dispose();
+        _obs.Dispose();
+    }
+
+    private RecorderWorker Start(bool watchOnly = false)
+    {
+        _worker = new RecorderWorker(new RecorderOptions(_obs.Endpoint, _scenes, watchOnly), _kept, own => _kept = own, _log, _quick);
+        return _worker;
+    }
+
+    private static async Task UntilAsync(Func<bool> condition)
+    {
+        var watch = Stopwatch.StartNew();
+        while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            await Task.Delay(5, TestContext.Current.CancellationToken);
+        }
+
+        condition().Should().BeTrue("it should have come to this within 10 s");
+    }
+
+    /// <summary>Waits until OBS is in a state and stays there.</summary>
+    private async Task ObsIsAsync(RecordingMode mode, string scene)
+    {
+        await UntilAsync(() => _obs.Mode == mode && _obs.Scene == scene);
+        await Task.Delay(150, TestContext.Current.CancellationToken);
+        (_obs.Mode, _obs.Scene).Should().Be((mode, scene));
+    }
+
+    [Fact]
+    public async Task Observe_AWholeJob_RecordsOnceWithPauses()
+    {
+        var worker = Start();
+
+        worker.Observe(_driving);
+        await ObsIsAsync(RecordingMode.Off, "Drive");
+        worker.Observe(_onJob);
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+        worker.Observe(_jobPaused);
+        await ObsIsAsync(RecordingMode.Paused, "Pause");
+        worker.Observe(_onJob);
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+        worker.Observe(_driving);
+        await ObsIsAsync(RecordingMode.Off, "Drive");
+        worker.Observe(_noGame);
+        await ObsIsAsync(RecordingMode.Off, "Stop");
+
+        _obs.Commands.Should().Be("Drive, Start, Pause, Pause, Drive, Resume, Stop, Stop");
+        _obs.Recordings.Should().Be(1);
+        _kept.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Observe_SenderOpenedWhilePausedInAJob_StartsThenPauses()
+    {
+        var worker = Start();
+        worker.Observe(_jobPaused with { SenderOn = false });
+        await UntilAsync(() => worker.Status.Link == LinkState.Connected);
+
+        worker.Observe(_jobPaused);
+
+        await ObsIsAsync(RecordingMode.Paused, "Pause");
+        _obs.Commands.Should().Be("Pause, Start, Pause");
+    }
+
+    [Fact]
+    public async Task Observe_SenderClosedInAJob_StopsOnTheStoppedScene()
+    {
+        var worker = Start();
+        worker.Observe(_onJob);
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+
+        worker.Observe(_onJob with { SenderOn = false });
+
+        await ObsIsAsync(RecordingMode.Off, "Stop");
+    }
+
+    [Fact]
+    public async Task Start_NoGame_LeavesObsAlone()
+    {
+        _obs.Scene = "Something else";
+        await _obs.ByHandAsync(RecordingMode.Recording);
+
+        var worker = Start();
+        await UntilAsync(() => worker.Status.Link == LinkState.Connected);
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+
+        _obs.Commands.Should().BeEmpty();
+        worker.Status.Recording.Should().Be(RecordingMode.Recording);
+    }
+
+    [Fact]
+    public async Task Observe_RecordingStartedByHand_IsNeverTouched()
+    {
+        await _obs.ByHandAsync(RecordingMode.Recording);
+        var worker = Start();
+
+        worker.Observe(_onJob);
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+        worker.Observe(_jobPaused);
+        await ObsIsAsync(RecordingMode.Recording, "Pause");
+        worker.Observe(_noGame);
+        await ObsIsAsync(RecordingMode.Recording, "Stop");
+
+        _obs.Commands.Should().Be("Drive, Pause, Stop");
+    }
+
+    [Fact]
+    public async Task Observe_StoppedByHandInAJob_WaitsForTheNextJob()
+    {
+        var worker = Start();
+        worker.Observe(_onJob);
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+
+        await _obs.ByHandAsync(RecordingMode.Off);
+        await UntilAsync(() => worker.Status.Problem is not null);
+        worker.Observe(_jobPaused);
+        worker.Observe(_onJob);
+        await ObsIsAsync(RecordingMode.Off, "Drive");
+        _obs.Recordings.Should().Be(1);
+        worker.Observe(_driving);
+        worker.Observe(_onJob);
+
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+        _obs.Recordings.Should().Be(2);
+        worker.Status.Problem.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Observe_JobEndsWhileTheLinkIsDown_StopsWhenItIsBack()
+    {
+        var worker = Start();
+        worker.Observe(_onJob);
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+
+        var broken = _obs;
+        broken.Dispose();
+        await UntilAsync(() => worker.Status.Link == LinkState.Away);
+        worker.Observe(_noGame);
+        _obs = new FakeObs(broken.Port);
+        _obs.ContinueFrom(broken);
+
+        await ObsIsAsync(RecordingMode.Off, "Stop");
+        _obs.Commands.Should().Be("Stop, Stop");
+    }
+
+    [Fact]
+    public async Task Observe_ObsRestartsInAJob_RecordsAgain()
+    {
+        var worker = Start();
+        worker.Observe(_onJob);
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+
+        await _obs.ByHandAsync(RecordingMode.Off); // closing OBS ends the recording just before the link
+        _obs.Dispose();
+        await UntilAsync(() => worker.Status.Link == LinkState.Away);
+        _obs = new FakeObs(_obs.Port);
+
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+    }
+
+    [Fact]
+    public async Task Observe_ObsHangs_CatchesUpWhenItAnswersAgain()
+    {
+        var worker = Start();
+        worker.Observe(_onJob);
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+
+        _obs.Hangs = true;
+        await UntilAsync(() => worker.Status.LinkProblem == "OBS does not answer.");
+        worker.Observe(_jobPaused);
+        _obs.Hangs = false;
+
+        await ObsIsAsync(RecordingMode.Paused, "Pause");
+        _obs.Recordings.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Observe_ManyFastChanges_EndsInTheLastState()
+    {
+        var worker = Start();
+        worker.Observe(_onJob);
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+
+        foreach (var state in Enumerable.Range(0, 200).Select(i => i % 2 == 0 ? _jobPaused : _onJob))
+        {
+            worker.Observe(state);
+            await Task.Delay(2, TestContext.Current.CancellationToken);
+        }
+
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+        _obs.Recordings.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Observe_NoObs_ReturnsAtOnceAndKeepsTrying()
+    {
+        _obs.Dispose();
+        var worker = Start();
+        var watch = Stopwatch.StartNew();
+
+        foreach (var state in Enumerable.Range(0, 1000).Select(i => i % 2 == 0 ? _jobPaused : _onJob))
+        {
+            worker.Observe(state);
+        }
+
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromMilliseconds(500));
+        await UntilAsync(() => worker.Status.LinkProblem is not null);
+        await Task.Delay(400, TestContext.Current.CancellationToken);
+        _log.Lines.Count(l => l.Contains("No link", StringComparison.Ordinal)).Should().Be(1, "the same problem is logged once");
+        _obs = new FakeObs(_obs.Port);
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+    }
+
+    [Fact]
+    public async Task Start_AfterASimHubRestartInAJob_TakesItsRecordingUpAgain()
+    {
+        var worker = Start();
+        worker.Observe(_onJob);
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+
+        worker.Dispose();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        _obs.Mode.Should().Be(RecordingMode.Recording, "the recording goes on without SimHub");
+        _kept.Should().NotBeNull();
+        worker = Start();
+        worker.Observe(_onJob);
+        await UntilAsync(() => worker.Status.Link == LinkState.Connected);
+        worker.Observe(_noGame);
+
+        await ObsIsAsync(RecordingMode.Off, "Stop");
+        _obs.Recordings.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Observe_StartRefused_TriesThreeTimesAndSaysSo()
+    {
+        _obs.Refuses = "StartRecord";
+        var worker = Start();
+
+        worker.Observe(_onJob);
+        await UntilAsync(() => worker.Status.Problem is not null);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+
+        _obs.Commands.Should().Be("Drive, Start, Start, Start");
+        worker.Status.Problem.Should().Be("OBS refused StartRecord (702: no).");
+    }
+
+    [Fact]
+    public async Task Observe_StartAcceptedButFails_IsNotRepeated()
+    {
+        _obs.StartFails = true;
+        var worker = Start();
+
+        worker.Observe(_onJob);
+        await UntilAsync(() => worker.Status.Problem is not null);
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+
+        _obs.Commands.Should().Be("Drive, Start");
+        _kept.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Observe_SceneMissing_StillRecordsAndSaysSo()
+    {
+        _obs.Scenes.Remove("Drive");
+        var worker = Start();
+
+        worker.Observe(_onJob);
+        await ObsIsAsync(RecordingMode.Recording, "Stop");
+        worker.Status.Problem.Should().Be("OBS has no scene named Drive.");
+        _obs.Scenes.Add("Drive");
+        worker.Observe(_jobPaused);
+        worker.Observe(_onJob);
+
+        await UntilAsync(() => _obs.Scene == "Drive" || _obs.Mode == RecordingMode.Paused);
+        worker.Observe(_jobPaused);
+        await ObsIsAsync(RecordingMode.Paused, "Pause");
+        worker.Observe(_onJob);
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+        worker.Status.Problem.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Start_WrongPassword_SaysSoAndNeverLogsIt()
+    {
+        _worker = new RecorderWorker(
+            new RecorderOptions(_obs.Endpoint with { Password = "hunter2" }, _scenes, false), null, _ => { }, _log, _quick);
+
+        await UntilAsync(() => _worker.Status.LinkProblem == "OBS did not accept the password.");
+
+        _log.Lines.Should().NotContain(l => l.Contains("hunter2", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Configure_RightPasswordEntered_ConnectsAtOnce()
+    {
+        _worker = new RecorderWorker(
+            new RecorderOptions(new ObsEndpoint("", 4455, ""), _scenes, false), null, _ => { }, _log, _quick);
+        _worker.Status.Link.Should().Be(LinkState.NotSetUp);
+
+        _worker.Configure(new RecorderOptions(_obs.Endpoint, _scenes, false));
+
+        await UntilAsync(() => _worker.Status.Link == LinkState.Connected);
+        _worker.Status.ObsVersion.Should().Be("32.0.1");
+    }
+
+    [Fact]
+    public async Task WatchOnly_AJob_SendsNothingAndCompares()
+    {
+        var worker = Start(watchOnly: true);
+        await UntilAsync(() => worker.Status.Link == LinkState.Connected);
+
+        worker.Observe(_onJob);
+        await UntilAsync(() => worker.Status.Differences == 1);
+        _obs.Scene = "Pause"; // what the current recording setup does
+        await _obs.ByHandAsync(RecordingMode.Paused);
+        worker.Observe(_jobPaused);
+        await UntilAsync(() => worker.Status.Matches == 1);
+
+        _obs.Commands.Should().BeEmpty();
+        _kept.Should().BeNull();
+        _log.Lines.Should().Contain("Watch only: would bring OBS to Recording on Drive.");
+        _log.Lines.Should().Contain("Watch only: OBS differs, it is Off on Stop.");
+        _log.Lines.Should().Contain("Watch only: OBS is there.");
+    }
+
+    private sealed class Log : IRecorderLog
+    {
+        public ConcurrentQueue<string> Lines { get; } = new();
+
+        public void Info(string message) => Lines.Enqueue(message);
+
+        public void Warn(string message) => Lines.Enqueue(message);
+    }
+}
