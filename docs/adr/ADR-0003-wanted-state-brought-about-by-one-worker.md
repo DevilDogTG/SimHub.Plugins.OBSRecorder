@@ -1,0 +1,42 @@
+# ADR-0003: One worker brings OBS to a wanted state
+
+**Date:** 2026-12-26
+**Status:** accepted
+**Deciders:** DevilDogTG (project owner)
+
+## Context
+Sending OBS a command per game event ("job started: start recording") goes wrong as soon as one is lost or arrives late:
+OBS closed, restarted, slow, or the network gone. The recording then stays wrong until someone notices. Waiting for OBS on
+SimHub's threads can also use them up and take SimHub down.
+
+## Options Considered
+
+### Option A: a command per event
+- **Pros:** Simple; it is what event rules in SimHub do.
+- **Cons:** Never corrects itself. Every event may wait for OBS.
+
+### Option B: a wanted state and one worker
+From the game, the job and the pause follows what OBS should be doing: a scene and off, recording or paused. One worker
+compares that with what OBS does and takes the next step.
+- **Pros:** A lost link heals itself: after it, the comparison starts again. Commands cannot overtake each other. SimHub only
+  leaves a note and never waits.
+- **Cons:** Needs a rule for when the user takes over.
+
+## Decision
+Option B, with these rules:
+- The worker acts when the wanted state changes and when the link comes back. In between it leaves OBS alone.
+- Without a game it does nothing at a new link.
+- It pauses and stops only a recording that it started. That one is remembered over a SimHub restart and known again by its
+  length.
+- A recording stopped in OBS during a job is not started again until the next job. When the link goes within ten seconds, OBS
+  was closing: then it is.
+- After a command it waits for OBS to report the change, and does not send it twice.
+- SimHub ends a plugin and makes a new one on every game switch, so the worker lives in a holder that bridges ten seconds.
+- When SimHub closes, a recording goes on.
+
+**Watch only** runs all of this but sends nothing: it logs the wanted state and, three seconds later, whether OBS is there. It
+is on in a new installation.
+
+## Consequences
+**Easier:** Every row of the behaviour is a test. OBS can be closed, restarted or unreachable at any moment.
+**Harder:** A SimHub that crashes and stays closed leaves the recording running.

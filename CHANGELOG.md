@@ -1,0 +1,21 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+- **Records your jobs:** while a job is under way in Euro Truck Simulator 2 or American Truck Simulator, OBS records. The
+  recording pauses with the game and stops when the job ends.
+- **Switches scenes:** one for driving, one for a paused game, one for when there is nothing to record.
+- **Corrects itself:** when OBS was closed, restarted or out of reach, the plugin connects again and brings it to what it
+  should be doing. SimHub never waits for OBS.
+- **Leaves your recordings alone:** one that you start in OBS is never touched, and one that you stop starts again only with
+  the next job.
+- **Watch only**, on in a new installation: sends OBS nothing and logs what the plugin would do, and whether OBS did the same.
+- **Only while a program runs here**, for two PCs: records only while the program that sends the game picture runs.
+- **The password** is kept encrypted for your Windows user.
+- **Properties** for dashboards: `Connected`, `Recording`, `RecordingPaused`, `Scene`, `Wanted`, `WatchOnly`, `Problem`.
+- **Updates from the plugin page**, on the *Stable* or *Pre-release* channel.
