@@ -1,0 +1,65 @@
+namespace DevDogs.ObsRecorder.Core.Recording;
+
+/// <summary>
+/// The names of the three OBS scenes the plugin switches between.
+/// </summary>
+/// <param name="Driving">Shown while driving.</param>
+/// <param name="Paused">Shown while the game is paused, or in its menu.</param>
+/// <param name="Stopped">Shown when there is nothing to record.</param>
+public sealed record SceneNames(
+    string Driving,
+    string Paused,
+    string Stopped);
+
+/// <summary>
+/// What the player is doing, as far as recording cares.
+/// </summary>
+/// <param name="GameOn">Whether ETS2 or ATS runs.</param>
+/// <param name="OnJob">Whether a job is under way.</param>
+/// <param name="Paused">Whether the game stands still: paused, in a menu or loading.</param>
+/// <param name="SenderOn">Whether the program that sends the picture runs; <see langword="true"/> when none is needed.</param>
+public sealed record DriveState(
+    bool GameOn,
+    bool OnJob,
+    bool Paused,
+    bool SenderOn)
+{
+    /// <summary>Gets the state before anything was read: no game.</summary>
+    public static DriveState Nothing { get; } = new(false, false, true, true);
+}
+
+/// <summary>
+/// What OBS should be doing (docs/adr/ADR-0003).
+/// </summary>
+/// <param name="Active">Whether there is something to show; when not, OBS is left alone once it is on the stopped scene.</param>
+/// <param name="Scene">The scene.</param>
+/// <param name="Recording">The recording.</param>
+public sealed record WantedState(
+    bool Active,
+    string Scene,
+    RecordingMode Recording)
+{
+    /// <summary>
+    /// Works out what OBS should do.
+    /// </summary>
+    /// <param name="state">What the player is doing.</param>
+    /// <param name="scenes">The scene names.</param>
+    /// <returns>The wanted state.</returns>
+    public static WantedState From(DriveState state, SceneNames scenes)
+    {
+        if (!state.GameOn || !state.SenderOn)
+        {
+            return new WantedState(false, scenes.Stopped, RecordingMode.Off);
+        }
+
+        return state.Paused
+            ? new WantedState(true, scenes.Paused, state.OnJob ? RecordingMode.Paused : RecordingMode.Off)
+            : new WantedState(true, scenes.Driving, state.OnJob ? RecordingMode.Recording : RecordingMode.Off);
+    }
+
+    /// <summary>
+    /// The state in words, for the page, the log and the <c>Wanted</c> property.
+    /// </summary>
+    /// <returns>For example <c>Recording on TS-GamePlay</c>.</returns>
+    public override string ToString() => $"{Recording} on {Scene}";
+}
