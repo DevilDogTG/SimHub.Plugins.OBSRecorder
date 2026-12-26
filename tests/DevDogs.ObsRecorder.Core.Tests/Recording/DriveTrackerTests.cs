@@ -14,10 +14,23 @@ public class DriveTrackerTests
         double seconds,
         string? game = "ETS2",
         bool process = true,
+        bool paused = false,
         bool? job = true,
         double? clock = null,
         bool? sender = null) =>
-        _tracker.Update(new DriveReading(game, process, job, clock, sender), _start.AddSeconds(seconds));
+        _tracker.Update(new DriveReading(game, process, paused, job, clock, sender), _start.AddSeconds(seconds));
+
+    /// <summary>Drives for 0.6 seconds, long enough to count as driving; the clock then shows 1100.</summary>
+    /// <param name="from">When it begins, in seconds.</param>
+    private void Drive(double from)
+    {
+        for (var i = 0; i <= 5; i++)
+        {
+            At(from + (i / 10.0), clock: 500 + (i * 100));
+        }
+
+        At(from + 0.6, clock: 1100).Paused.Should().BeFalse();
+    }
 
     [Theory]
     [InlineData("ETS2", true)]
@@ -75,12 +88,52 @@ public class DriveTrackerTests
     [Fact]
     public void Update_ClockMovesThenStands_IsPausedAfterHalfASecond()
     {
-        At(0, clock: 500);
+        Drive(0);
 
-        At(0.1, clock: 600).Paused.Should().BeFalse();
-        At(0.5, clock: 600).Paused.Should().BeFalse();
-        At(0.7, clock: 600).Paused.Should().BeTrue();
-        At(0.8, clock: 700).Paused.Should().BeFalse();
+        At(1.0, clock: 1100).Paused.Should().BeFalse();
+        At(1.2, clock: 1100).Paused.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Update_SimHubSaysPaused_IsPausedAtOnceThoughTheClockMoved()
+    {
+        Drive(0);
+
+        At(0.7, clock: 1200, paused: true).Paused.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Update_ClockTicksWhileSimHubSaysPaused_StaysPaused()
+    {
+        Drive(0);
+        At(1, clock: 1100, paused: true);
+
+        At(9, clock: 1200, paused: true).Paused.Should().BeTrue();
+        At(9.4, clock: 1300, paused: true).Paused.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Update_Resumed_CountsOnceItLasts()
+    {
+        Drive(0);
+        At(1, clock: 1100, paused: true);
+
+        At(5.0, clock: 1200).Paused.Should().BeTrue();
+        At(5.2, clock: 1300).Paused.Should().BeTrue();
+        At(5.35, clock: 1400).Paused.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Update_ResumedForAnInstantTwice_TheInstantsDoNotAddUp()
+    {
+        Drive(0);
+        At(1, clock: 1100, paused: true);
+        At(5.0, clock: 1200).Paused.Should().BeTrue();
+        At(5.2, clock: 1300, paused: true).Paused.Should().BeTrue();
+
+        At(5.3, clock: 1400).Paused.Should().BeTrue();
+        At(5.5, clock: 1500).Paused.Should().BeTrue();
+        At(5.65, clock: 1600).Paused.Should().BeFalse();
     }
 
     [Theory]
@@ -90,7 +143,8 @@ public class DriveTrackerTests
     {
         At(0, clock: 500);
 
-        At(1, clock: next).Paused.Should().BeFalse();
+        At(1, clock: next);
+        At(1.3, clock: next).Paused.Should().BeFalse();
     }
 
     [Theory]
@@ -98,10 +152,9 @@ public class DriveTrackerTests
     [InlineData(0.0)]
     public void Update_NoClock_IsPaused(double? clock)
     {
-        At(0, clock: 500);
-        At(0.1, clock: 600);
+        Drive(0);
 
-        At(1, clock: clock).Paused.Should().BeTrue();
+        At(2, clock: clock).Paused.Should().BeTrue();
     }
 
     [Theory]

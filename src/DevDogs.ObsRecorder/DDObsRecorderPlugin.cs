@@ -54,7 +54,6 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
 
     private RecorderHost? _host;
     private int? _lastRead;
-    private (bool Still, bool Paused, bool Running)? _lastPause;
 
     /// <summary>
     /// Gets or sets the SimHub plugin manager; assigned by SimHub before <see cref="Init"/> is called.
@@ -128,10 +127,10 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
         host.Observe(
             data.GameName,
             data.RunningGameProcessDetected,
+            data.GamePaused,
             pluginManager.GetPropertyValue(JobProperty),
             pluginManager.GetPropertyValue(ClockProperty),
             DateTime.UtcNow);
-        LogPause(host.Drive, data);
     }
 
     /// <summary>
@@ -238,25 +237,6 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
         Settings.ProtectedPassword = Secret.Protect(endpoint.Password);
         ApplySettings();
         _host?.Worker.ConnectNow();
-    }
-
-    /// <summary>
-    /// Watch only: logs the plugin's reading of the pause next to SimHub's own flags whenever one changes, to find out
-    /// whether those flags would do.
-    /// </summary>
-    /// <param name="drive">What the plugin makes of it.</param>
-    /// <param name="data">SimHub's data.</param>
-    private void LogPause(DriveState drive, GameData data)
-    {
-        var pause = (drive.Paused, data.GamePaused, data.GameRunning);
-        if (!Settings.WatchOnly || !drive.GameOn || pause == _lastPause)
-        {
-            return;
-        }
-
-        _lastPause = pause;
-        SimHub.Logging.Current.Info(
-            $"{PluginLog.Prefix}Pause: clock stands={drive.Paused}, SimHub paused={data.GamePaused}, SimHub running={data.GameRunning}.");
     }
 
     /// <summary>
