@@ -7,12 +7,14 @@ namespace DevDogs.ObsRecorder.Core.Recording;
 /// </summary>
 /// <param name="GameName">SimHub's code of the selected game, for example <c>ETS2</c>.</param>
 /// <param name="GameProcessRunning">Whether the game's process runs.</param>
+/// <param name="GamePaused">Whether SimHub calls the game paused; it says no while the game is loading or not connected.</param>
 /// <param name="JobInProgress">Whether a job is under way; <see langword="null"/> when DevDogs Truck Simulator does not say.</param>
 /// <param name="GameClock">The game's telemetry clock; <see langword="null"/> when there is none.</param>
 /// <param name="SenderRunning">Whether the sending program runs; <see langword="null"/> when none is needed.</param>
 public sealed record DriveReading(
     string? GameName,
     bool GameProcessRunning,
+    bool GamePaused,
     bool? JobInProgress,
     double? GameClock,
     bool? SenderRunning);
@@ -26,6 +28,9 @@ public sealed class DriveTracker
     /// <summary>A clock that stands still this long means that the game is paused.</summary>
     public static readonly TimeSpan PauseAfter = TimeSpan.FromMilliseconds(500);
 
+    /// <summary>The game counts as going on once it did so for this long: menus and loading let it run for an instant.</summary>
+    public static readonly TimeSpan ResumeAfter = TimeSpan.FromMilliseconds(300);
+
     /// <summary>The game counts as closed once its process was gone this long.</summary>
     public static readonly TimeSpan GameGoneAfter = TimeSpan.FromSeconds(3);
 
@@ -35,6 +40,7 @@ public sealed class DriveTracker
     private DateTime? _gameSeenAt;
     private DateTime? _jobKnownAt;
     private DateTime? _clockMovedAt;
+    private DateTime? _runsSince;
     private double? _clock;
     private bool _onJob;
 
@@ -66,7 +72,7 @@ public sealed class DriveTracker
         return new DriveState(
             Within(_gameSeenAt, GameGoneAfter, now),
             JobKnown && _onJob,
-            StandsStill(reading.GameClock, now),
+            IsPaused(reading, now),
             reading.SenderRunning ?? true);
     }
 
@@ -76,6 +82,25 @@ public sealed class DriveTracker
     /// <param name="now">The current time.</param>
     /// <returns><see langword="true"/> when it did.</returns>
     private static bool Within(DateTime? at, TimeSpan span, DateTime now) => at is { } time && now - time <= span;
+
+    /// <summary>
+    /// Whether the game is paused: SimHub says so, about half a second before the clock shows it, or the clock stands still,
+    /// which also covers a game that is loading or not connected.
+    /// </summary>
+    /// <param name="reading">The reading.</param>
+    /// <param name="now">The time of the reading.</param>
+    /// <returns><see langword="true"/> when it is, or went on only just now.</returns>
+    private bool IsPaused(DriveReading reading, DateTime now)
+    {
+        if (StandsStill(reading.GameClock, now) || reading.GamePaused)
+        {
+            _runsSince = null;
+            return true;
+        }
+
+        _runsSince ??= now;
+        return now - _runsSince < ResumeAfter;
+    }
 
     /// <summary>
     /// Whether the game's clock stands still. Until it was seen to move the game counts as paused; any change counts as a

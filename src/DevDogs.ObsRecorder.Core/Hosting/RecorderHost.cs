@@ -76,12 +76,14 @@ public sealed class RecorderHost : IDisposable
     /// </summary>
     /// <param name="gameName">SimHub's code of the selected game.</param>
     /// <param name="gameProcessRunning">Whether its process runs.</param>
+    /// <param name="gamePaused">Whether SimHub calls the game paused.</param>
     /// <param name="jobInProgress">The job property's value.</param>
     /// <param name="gameClock">The game clock property's value.</param>
     /// <param name="now">The current time.</param>
     public void Observe(
         string? gameName,
         bool gameProcessRunning,
+        bool gamePaused,
         object? jobInProgress,
         object? gameClock,
         DateTime now)
@@ -92,6 +94,7 @@ public sealed class RecorderHost : IDisposable
                 new DriveReading(
                     gameName,
                     gameProcessRunning,
+                    gamePaused,
                     SimHubValue.Flag(jobInProgress),
                     SimHubValue.Number(gameClock),
                     _process is null ? null : _processRuns),

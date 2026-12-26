@@ -23,10 +23,11 @@ public sealed class RecorderHostTests : IDisposable
         return _host;
     }
 
-    private static WantedState Drive(RecorderHost host, object? job)
+    private static WantedState Drive(RecorderHost host, object? job, bool paused = false)
     {
-        host.Observe("ETS2", true, job, 100UL, _start);
-        host.Observe("ETS2", true, job, 200UL, _start.AddSeconds(0.1));
+        host.Observe("ETS2", true, paused, job, 100UL, _start);
+        host.Observe("ETS2", true, paused, job, 200UL, _start.AddSeconds(0.1));
+        host.Observe("ETS2", true, paused, job, 300UL, _start.AddSeconds(0.4));
         return host.Worker.Status.Wanted;
     }
 
@@ -34,6 +35,12 @@ public sealed class RecorderHostTests : IDisposable
     public void Observe_DrivingAJob_WantsARecording()
     {
         Drive(Make(null), true).Should().Be(new WantedState(true, "Drive", RecordingMode.Recording));
+    }
+
+    [Fact]
+    public void Observe_SimHubSaysPaused_WantsAPausedRecording()
+    {
+        Drive(Make(null), true, paused: true).Should().Be(new WantedState(true, "Pause", RecordingMode.Paused));
     }
 
     [Fact]
