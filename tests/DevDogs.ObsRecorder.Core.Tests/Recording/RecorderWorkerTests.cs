@@ -348,6 +348,48 @@ public sealed class RecorderWorkerTests : IDisposable
     }
 
     [Fact]
+    public async Task Configure_SceneRenamedWithoutAGame_IsShownAndLeavesObsAlone()
+    {
+        var worker = Start();
+        await UntilAsync(() => worker.Status.Link == LinkState.Connected);
+        _obs.Scenes.Add("End");
+
+        worker.Configure(new RecorderOptions(_obs.Endpoint, _scenes with { Stopped = "End" }, false));
+
+        worker.Status.Wanted.Scene.Should().Be("End");
+        await UntilAsync(() => _obs.Connections == 2);
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        _obs.Commands.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Configure_SceneRenamedInAJob_SwitchesToIt()
+    {
+        var worker = Start();
+        worker.Observe(_onJob);
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+        _obs.Scenes.Add("Road");
+
+        worker.Configure(new RecorderOptions(_obs.Endpoint, _scenes with { Driving = "Road" }, false));
+
+        await ObsIsAsync(RecordingMode.Recording, "Road");
+        _obs.Recordings.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Configure_WatchOnlySwitchedOffInAJob_StartsRecording()
+    {
+        var worker = Start(watchOnly: true);
+        worker.Observe(_onJob);
+        await UntilAsync(() => worker.Status.Differences == 1);
+
+        worker.Configure(new RecorderOptions(_obs.Endpoint, _scenes, false));
+
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+        worker.Status.WatchOnly.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task WatchOnly_AJob_SendsNothingAndCompares()
     {
         var worker = Start(watchOnly: true);

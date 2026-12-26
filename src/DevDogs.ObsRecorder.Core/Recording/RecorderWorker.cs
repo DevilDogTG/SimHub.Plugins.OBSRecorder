@@ -39,9 +39,9 @@ public sealed class RecorderWorker : IDisposable
     private int _wantedVersion;
     private int _jobVersion;
 
-    // Only the worker's own task touches these.
+    // Only the worker's own task changes these; Own reads the first from any thread.
     private readonly HashSet<string> _missingScenes = new(StringComparer.Ordinal);
-    private OwnRecording? _own;
+    private volatile OwnRecording? _own;
     private RecordingMode? _reported;
     private int? _heldOffJob;
     private DateTime _heldOffAt;
@@ -77,6 +77,9 @@ public sealed class RecorderWorker : IDisposable
     /// <summary>Raised after <see cref="Status"/> changes, on any thread.</summary>
     public event EventHandler? StatusChanged;
 
+    /// <summary>Gets the open recording the plugin started, or <see langword="null"/>.</summary>
+    public OwnRecording? Own => _own;
+
     /// <summary>Gets how things stand.</summary>
     public RecorderStatus Status
     {
@@ -95,6 +98,7 @@ public sealed class RecorderWorker : IDisposable
     /// <param name="options">The settings.</param>
     public void Configure(RecorderOptions options)
     {
+        WantedState wanted;
         lock (_gate)
         {
             if (options == _options)
@@ -104,10 +108,18 @@ public sealed class RecorderWorker : IDisposable
 
             _options = options;
             _optionsVersion++;
-            SetWanted();
+            wanted = WantedState.From(_drive, options.Scenes);
+            if (wanted.Active)
+            {
+                SetWanted();
+            }
+            else
+            {
+                _wanted = wanted; // not a change to act on: without a game OBS is left alone
+            }
         }
 
-        SetStatus(s => s with { WatchOnly = options.WatchOnly, Matches = 0, Differences = 0 });
+        SetStatus(s => s with { Wanted = wanted, WatchOnly = options.WatchOnly, Matches = 0, Differences = 0 });
         _wake.Set();
     }
 
