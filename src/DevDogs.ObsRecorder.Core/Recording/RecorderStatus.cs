@@ -1,0 +1,105 @@
+using System;
+using DevDogs.ObsRecorder.Core.Obs;
+
+namespace DevDogs.ObsRecorder.Core.Recording;
+
+/// <summary>
+/// How the link to OBS stands.
+/// </summary>
+public enum LinkState
+{
+    /// <summary>No address was entered yet.</summary>
+    NotSetUp,
+
+    /// <summary>Not connected; the plugin keeps trying.</summary>
+    Away,
+
+    /// <summary>Connected.</summary>
+    Connected,
+}
+
+/// <summary>
+/// Everything the worker needs to know from the settings.
+/// </summary>
+/// <param name="Endpoint">Where OBS is.</param>
+/// <param name="Scenes">The scene names.</param>
+/// <param name="WatchOnly">Whether to only log what would be done, and send OBS no command.</param>
+public sealed record RecorderOptions(
+    ObsEndpoint Endpoint,
+    SceneNames Scenes,
+    bool WatchOnly);
+
+/// <summary>
+/// A snapshot of the recorder, for the page and the SimHub properties.
+/// </summary>
+/// <param name="Link">The link to OBS.</param>
+/// <param name="ObsVersion">OBS's version, once connected.</param>
+/// <param name="Scene">The scene OBS showed when last asked.</param>
+/// <param name="Recording">What OBS's recording did when last asked.</param>
+/// <param name="Wanted">What OBS should be doing.</param>
+/// <param name="LinkProblem">Why there is no link.</param>
+/// <param name="Problem">What OBS did not do, or lacks.</param>
+/// <param name="WatchOnly">Whether the plugin only watches.</param>
+/// <param name="Matches">Watch only: how often OBS did what the plugin would have done.</param>
+/// <param name="Differences">Watch only: how often it did something else.</param>
+public sealed record RecorderStatus(
+    LinkState Link,
+    string? ObsVersion,
+    string? Scene,
+    RecordingMode? Recording,
+    WantedState Wanted,
+    string? LinkProblem,
+    string? Problem,
+    bool WatchOnly,
+    int Matches,
+    int Differences);
+
+/// <summary>
+/// The worker's waiting times. Tests use shorter ones.
+/// </summary>
+public sealed record RecorderTimings
+{
+    /// <summary>Gets how long connecting or one request may take.</summary>
+    public TimeSpan Request { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>Gets how long OBS may take to start, pause or resume after it accepted the command.</summary>
+    public TimeSpan Change { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Gets how long OBS may take to finish the file.</summary>
+    public TimeSpan Stop { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Gets the wait before a refused command is tried again.</summary>
+    public TimeSpan RefusedRetry { get; init; } = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>Gets how often OBS is asked how it is while nothing changes; this also notices an OBS that hangs.</summary>
+    public TimeSpan Look { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Gets the first wait before connecting again; each failure doubles it.</summary>
+    public TimeSpan FirstReconnect { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>Gets the longest wait before connecting again.</summary>
+    public TimeSpan LongestReconnect { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Gets the longest wait before connecting again while a truck game runs.</summary>
+    public TimeSpan LongestReconnectInGame { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>Gets how long Watch only gives the current recording setup before it compares.</summary>
+    public TimeSpan WatchSettle { get; init; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>Gets how shortly before a lost link a stop still counts as OBS closing, not as stopped by hand.</summary>
+    public TimeSpan ClosingStop { get; init; } = TimeSpan.FromSeconds(10);
+}
+
+/// <summary>
+/// Where the worker writes what it does.
+/// </summary>
+public interface IRecorderLog
+{
+    /// <summary>Writes an information line.</summary>
+    /// <param name="message">The line.</param>
+    void Info(string message);
+
+    /// <summary>Writes a warning.</summary>
+    /// <param name="message">The line.</param>
+    void Warn(string message);
+}
