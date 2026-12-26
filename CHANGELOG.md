@@ -8,7 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 - **Records your jobs:** while a job is under way in Euro Truck Simulator 2 or American Truck Simulator, OBS records. The
-  recording pauses with the game and stops when the job ends.
+  recording pauses with the game and stops when the job ends. The instants in which a loading screen or a menu lets the game
+  run are left out.
 - **Switches scenes:** one for driving, one for a paused game, one for when there is nothing to record.
 - **Corrects itself:** when OBS was closed, restarted or out of reach, the plugin connects again and brings it to what it
   should be doing. SimHub never waits for OBS.

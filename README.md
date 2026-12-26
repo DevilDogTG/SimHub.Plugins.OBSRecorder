@@ -19,6 +19,8 @@ A [SimHub](https://www.simhubdash.com/) plugin that records Euro Truck Simulator
   should be doing. SimHub never waits for OBS.
 - **It leaves your own recordings alone.** One that you start in OBS is never paused or stopped. One that you stop during a job
   starts again only with the next job.
+- **It pauses as soon as the game does**, and goes on once the game has run for 0.3 seconds: loading screens and menus let the
+  game run for an instant, which does not belong in the video.
 - **Without a game it does nothing.** When you quit the game it goes to the *Nothing to record* scene once, and then OBS is yours.
 - When SimHub closes during a job, the recording goes on, and the plugin takes it up again when SimHub is back.
 
