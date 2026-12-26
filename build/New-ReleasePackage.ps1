@@ -5,7 +5,7 @@
 .DESCRIPTION
     Runs the unit tests, builds the plugin in Release with the given version, and writes
     artifacts/DevDogs.ObsRecorder-<version>.zip containing the two plugin assemblies (with symbols),
-    install notes, README and CHANGELOG. SimHub's own assemblies are never included; the script fails
+    install notes, README, CHANGELOG and licence. SimHub's own assemblies are never included; the script fails
     if anything else ends up in the package.
 
     Every file is named DevDogs.ObsRecorder.*: the plugin page installs the zip into the SimHub folder itself
@@ -75,6 +75,7 @@ foreach ($file in $assemblies) {
 }
 Copy-Item (Join-Path $repoRoot 'README.md') (Join-Path $staging 'DevDogs.ObsRecorder.README.md')
 Copy-Item (Join-Path $repoRoot 'CHANGELOG.md') (Join-Path $staging 'DevDogs.ObsRecorder.CHANGELOG.md')
+Copy-Item (Join-Path $repoRoot 'LICENSE') (Join-Path $staging 'DevDogs.ObsRecorder.LICENSE.txt')
 
 @"
 DevDogs OBS Recorder $Version
@@ -84,16 +85,16 @@ DevDogs OBS Recorder $Version
 2. Copy DevDogs.ObsRecorder.dll and DevDogs.ObsRecorder.Core.dll (and the .pdb files, optional) into the
    SimHub folder, usually C:\Program Files (x86)\SimHub.
 3. Start SimHub and enable "DevDogs OBS Recorder" when asked.
-4. Open "Web Devices" in SimHub's left menu, add a device and pick its dashboards. Every change applies at once.
-5. On the device, open the URL shown under "Open on device".
+4. In OBS, open Tools, WebSocket Server Settings, and switch the server on.
+5. Open "OBS Recorder" in SimHub's left menu and enter the PC that runs OBS, the port, the password and your scenes.
+6. "Watch only" is on: the plugin sends OBS nothing. Switch it off when "OBS should be" on the page is right.
 
-From 1.4.0 on, the Web Devices page offers newer versions itself (Install, then Restart SimHub);
-see "Updates" in DevDogs.ObsRecorder.README.md for details and troubleshooting.
+The OBS Recorder page offers newer versions itself (Install, then Restart SimHub). More in DevDogs.ObsRecorder.README.md.
 "@ | Set-Content -Path (Join-Path $staging 'DevDogs.ObsRecorder.INSTALL.txt') -Encoding UTF8
 
 # Guard against shipping SimHub's or Newtonsoft's assemblies by accident, and against a name the updater refuses
 # (keep in step with src/DevDogs.ObsRecorder.Core/Updates/UpdatePackage.cs, AllowedFiles).
-$expected = @($assemblies) + 'DevDogs.ObsRecorder.README.md', 'DevDogs.ObsRecorder.CHANGELOG.md', 'DevDogs.ObsRecorder.INSTALL.txt' | Sort-Object
+$expected = @($assemblies) + 'DevDogs.ObsRecorder.README.md', 'DevDogs.ObsRecorder.CHANGELOG.md', 'DevDogs.ObsRecorder.INSTALL.txt', 'DevDogs.ObsRecorder.LICENSE.txt' | Sort-Object
 $actual = Get-ChildItem $staging -File | ForEach-Object Name | Sort-Object
 if (Compare-Object $expected $actual) {
     throw "Unexpected package contents: $($actual -join ', ')"

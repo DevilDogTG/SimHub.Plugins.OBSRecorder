@@ -55,8 +55,8 @@ public static class UpdatePackage
     public const string CoreDll = "DevDogs.ObsRecorder.Core.dll";
 
     /// <summary>
-    /// The files an update may write into the SimHub folder, named as <c>build/New-ReleasePackage.ps1</c> names them
-    ///. A name, not the <c>DevDogs.ObsRecorder.</c> prefix, decides: nothing else in the SimHub folder is
+    /// The files an update may write into the SimHub folder, named as <c>build/New-ReleasePackage.ps1</c> names them.
+    /// A name, not the <c>DevDogs.ObsRecorder.</c> prefix, decides: nothing else in the SimHub folder is
     /// ever replaced or cleaned up. A release that adds a file needs it here in the release before it (ADR-0004).
     /// </summary>
     public static IReadOnlyList<string> AllowedFiles { get; } =
@@ -68,6 +68,7 @@ public static class UpdatePackage
         "DevDogs.ObsRecorder.INSTALL.txt",
         "DevDogs.ObsRecorder.README.md",
         "DevDogs.ObsRecorder.CHANGELOG.md",
+        "DevDogs.ObsRecorder.LICENSE.txt",
     ];
 
     /// <summary>The files every update must hold.</summary>
