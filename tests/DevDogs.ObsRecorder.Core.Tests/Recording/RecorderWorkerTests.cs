@@ -331,7 +331,36 @@ public sealed class RecorderWorkerTests : IDisposable
 
         await UntilAsync(() => _worker.Status.LinkProblem == "OBS did not accept the password.");
 
+        _worker.Status.LinkFailure.Should().Be(ObsFailure.WrongPassword);
         _log.Lines.Should().NotContain(l => l.Contains("hunter2", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ConnectNow_WhileWaitingForTheNextTry_ConnectsAtOnce()
+    {
+        _obs.Dispose();
+        var slow = _quick with { FirstReconnect = TimeSpan.FromMinutes(1), LongestReconnect = TimeSpan.FromMinutes(1) };
+        _worker = new RecorderWorker(new RecorderOptions(_obs.Endpoint, _scenes, false), null, _ => { }, _log, slow);
+        await UntilAsync(() => _worker.Status.LinkFailure == ObsFailure.Unreachable);
+        _obs = new FakeObs(_obs.Port);
+
+        _worker.ConnectNow();
+
+        await UntilAsync(() => _worker.Status.Link == LinkState.Connected);
+        _worker.Status.LinkFailure.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ConnectNow_WhileConnected_KeepsTheLink()
+    {
+        var worker = Start();
+        await UntilAsync(() => worker.Status.Link == LinkState.Connected);
+
+        worker.ConnectNow();
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+
+        worker.Status.Link.Should().Be(LinkState.Connected);
+        _obs.Connections.Should().Be(1);
     }
 
     [Fact]
