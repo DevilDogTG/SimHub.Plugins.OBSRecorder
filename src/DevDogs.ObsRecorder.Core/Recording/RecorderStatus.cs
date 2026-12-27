@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using DevDogs.ObsRecorder.Core.Obs;
 
 namespace DevDogs.ObsRecorder.Core.Recording;
@@ -43,6 +44,8 @@ public sealed record RecorderOptions(
 /// <param name="WatchOnly">Whether the plugin only watches.</param>
 /// <param name="Matches">Watch only: how often OBS did what the plugin would have done.</param>
 /// <param name="Differences">Watch only: how often it did something else.</param>
+/// <param name="PauseStuck">Whether OBS's pause is stuck, so that it neither pauses nor resumes until it is restarted.</param>
+/// <param name="NotOwn">Whether a job should be recorded while OBS has a recording open that the plugin did not start.</param>
 public sealed record RecorderStatus(
     LinkState Link,
     string? ObsVersion,
@@ -54,7 +57,30 @@ public sealed record RecorderStatus(
     string? Problem,
     bool WatchOnly,
     int Matches,
-    int Differences);
+    int Differences,
+    bool PauseStuck,
+    bool NotOwn)
+{
+    /// <summary>What to say while <see cref="PauseStuck"/>.</summary>
+    public const string PauseStuckText =
+        "OBS's pause is stuck: it says paused, and neither pauses nor resumes. Recordings should still run, with the pauses in them. "
+        + "To fix it, restart the OBS that records while no recording runs.";
+
+    /// <summary>What to say while <see cref="NotOwn"/>.</summary>
+    public const string NotOwnText =
+        "OBS has a recording open that this plugin did not start, so it neither pauses nor stops it. "
+        + "Stop it in OBS if the plugin should record: it starts its own when the game next pauses or goes on.";
+
+    /// <summary>Gets everything that is wrong while OBS is connected, one per line; <see langword="null"/> when nothing is.</summary>
+    public string? Trouble
+    {
+        get
+        {
+            var all = new[] { PauseStuck ? PauseStuckText : null, Problem, NotOwn ? NotOwnText : null }.Where(t => t is not null).ToList();
+            return all.Count == 0 ? null : string.Join(Environment.NewLine, all);
+        }
+    }
+}
 
 /// <summary>
 /// The worker's waiting times. Tests use shorter ones.

@@ -27,9 +27,11 @@ public sealed record RecordingChange(
 /// </summary>
 /// <param name="Mode">What the recording does.</param>
 /// <param name="Length">Its length so far.</param>
+/// <param name="SaysPaused">OBS's paused flag as it is; set while nothing is recorded, it is stuck.</param>
 public sealed record RecordingStatus(
     RecordingMode Mode,
-    TimeSpan Length);
+    TimeSpan Length,
+    bool SaysPaused);
 
 /// <summary>
 /// One connection to OBS's WebSocket server (obs-websocket 5, docs/adr/ADR-0002). Every wait has a time limit, and when
@@ -178,10 +180,11 @@ public sealed class ObsConnection : IDisposable
     public async Task<RecordingStatus> GetRecordingAsync(CancellationToken cancellationToken)
     {
         var data = await RequestAsync("GetRecordStatus", null, cancellationToken).ConfigureAwait(false);
+        var paused = (bool?)data["outputPaused"] == true;
         var mode = (bool?)data["outputActive"] != true ? RecordingMode.Off
-            : (bool?)data["outputPaused"] == true ? RecordingMode.Paused
+            : paused ? RecordingMode.Paused
             : RecordingMode.Recording;
-        return new RecordingStatus(mode, TimeSpan.FromMilliseconds((double?)data["outputDuration"] ?? 0));
+        return new RecordingStatus(mode, TimeSpan.FromMilliseconds((double?)data["outputDuration"] ?? 0), paused);
     }
 
     /// <summary>

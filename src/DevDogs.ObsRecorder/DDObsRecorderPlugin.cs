@@ -172,7 +172,7 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
         var status = host.Worker.Status;
         return status.LinkProblem
             ?? (host.JobUnknown ? "DevDogs Truck Simulator does not say whether a job is on. Is it installed and enabled in SimHub?" : null)
-            ?? status.Problem;
+            ?? status.Trouble;
     }
 
     /// <summary>Whether a process of a name runs.</summary>

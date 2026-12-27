@@ -27,6 +27,7 @@ public sealed class FakeObs : IDisposable
     private readonly List<string> _commands = [];
     private readonly TcpListener _listener;
     private DateTime _startedAt;
+    private DateTime _stoppedAt;
 
     public FakeObs(int port = 0)
     {
@@ -52,6 +53,14 @@ public sealed class FakeObs : IDisposable
 
     /// <summary>Gets or sets a value indicating whether a start is accepted and then fails, like on a full disk.</summary>
     public bool StartFails { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the pause is stuck: OBS says paused, recording or not, though it is not.
+    /// </summary>
+    public bool PauseStuck { get; set; }
+
+    /// <summary>Gets how long the status still says recording after a stop was reported.</summary>
+    public TimeSpan StopLag { get; init; }
 
     public string Scene { get; set; } = "Stop";
 
@@ -217,8 +226,8 @@ public sealed class FakeObs : IDisposable
                 data["currentProgramSceneName"] = Scene;
                 break;
             case "GetRecordStatus":
-                data["outputActive"] = Mode != RecordingMode.Off;
-                data["outputPaused"] = Mode == RecordingMode.Paused;
+                data["outputActive"] = Mode != RecordingMode.Off || DateTime.UtcNow - _stoppedAt < StopLag;
+                data["outputPaused"] = Mode == RecordingMode.Paused || PauseStuck;
                 data["outputDuration"] = Mode == RecordingMode.Off ? 0 : (DateTime.UtcNow - _startedAt).TotalMilliseconds;
                 break;
             case "SetCurrentProgramScene" when Scenes.Contains((string)request["requestData"]!["sceneName"]!):
@@ -242,6 +251,12 @@ public sealed class FakeObs : IDisposable
                 break;
             case "ResumeRecord" when Mode == RecordingMode.Paused:
                 then = () => ChangeAsync(RecordingMode.Recording, "RESUMED");
+                break;
+            case "PauseRecord" when Mode == RecordingMode.Paused:
+                code = 502;
+                break;
+            case "ResumeRecord":
+                code = 503;
                 break;
             default:
                 code = 501;
@@ -267,6 +282,10 @@ public sealed class FakeObs : IDisposable
         {
             _startedAt = DateTime.UtcNow;
             Recordings++;
+        }
+        else if (state == "STOPPED")
+        {
+            _stoppedAt = DateTime.UtcNow;
         }
 
         Mode = mode;
