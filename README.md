@@ -3,8 +3,6 @@
 A [SimHub](https://www.simhubdash.com/) plugin that records Euro Truck Simulator 2 and American Truck Simulator jobs in
 [OBS Studio](https://obsproject.com/): it starts, pauses and stops the recording and switches scenes as you drive.
 
-> **In development.** Only test builds so far, on the [releases page](https://github.com/DevilDogTG/SimHub.Plugins.OBSRecorder/releases).
-
 ## What it does
 
 | You are | Scene | Recording |
@@ -103,7 +101,7 @@ Needs the .NET 10 SDK, and SimHub installed for the plugin project.
 ```powershell
 dotnet build -c Release
 dotnet test tests/DevDogs.ObsRecorder.Core.Tests
-./build/New-ReleasePackage.ps1 -Version 1.0.0-dev.1
+./build/New-ReleasePackage.ps1 -Version 1.0.0
 ```
 
 Why things are as they are: [docs/adr](docs/adr).
