@@ -59,6 +59,17 @@ enter its process name without `.exe`, for example `obs64`. Without that program
 While it is on, SimHub's log (`Logs\SimHub.txt` in the SimHub folder, lines with `[OBSRecorder]`) says what the plugin would do and,
 three seconds later, whether OBS did the same. The page counts both. That is a safe way to compare it with what you use today.
 
+## When the page says
+
+- **OBS's pause is stuck.** OBS keeps saying *paused*, and neither pauses nor resumes. It can happen when a pause reaches OBS
+  while a recording is still stopping, and OBS does not get out of it by itself; its own *Unpause* does not help either. The
+  recordings should still run, with the pauses in them. To fix it, restart the OBS that records while no recording runs. The
+  message goes when OBS is back.
+- **OBS has a recording open that this plugin did not start.** The plugin leaves it alone and records nothing itself. Stop that
+  recording in OBS if the plugin should record the job: it starts its own when the game next pauses or goes on.
+
+SimHub's log has both too.
+
 ## Properties
 
 | Property | Type | Meaning |

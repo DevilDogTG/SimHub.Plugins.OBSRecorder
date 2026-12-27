@@ -31,6 +31,9 @@ Option B, with these rules:
 - A recording stopped in OBS during a job is not started again until the next job. When the link goes within ten seconds, OBS
   was closing: then it is.
 - After a command it waits for OBS to report the change, and does not send it twice.
+- OBS's pause can get stuck: a pause that comes while a recording is stopping sets a flag that no later recording clears, and
+  OBS says paused and refuses to resume until it is restarted. OBS shows that flag while nothing is recorded, or by refusing
+  to resume what it calls paused. The worker then sends no resume, goes on starting and stopping, and says so.
 - SimHub ends a plugin and makes a new one on every game switch, so the worker lives in a holder that bridges ten seconds.
 - When SimHub closes, a recording goes on.
 
