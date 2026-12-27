@@ -28,24 +28,27 @@ public static class RecordingPlan
 {
     /// <summary>
     /// The next step. A recording the plugin did not start is never touched, and one that was stopped in OBS during a job
-    /// is not started again. An OBS whose pause is stuck says paused whatever it does, and refuses to resume.
+    /// is not started again. An OBS whose pause is stuck says paused whatever it does, and refuses to resume. Nothing is
+    /// started or stopped while it is not known whether a job is on.
     /// </summary>
     /// <param name="wanted">What the recording should do.</param>
     /// <param name="now">What it does.</param>
     /// <param name="own">Whether the plugin started the recording that is open.</param>
     /// <param name="heldOff">Whether the recording of this job was stopped in OBS.</param>
     /// <param name="pauseStuck">Whether OBS's pause is stuck.</param>
+    /// <param name="known">Whether <paramref name="wanted"/> is certain.</param>
     /// <returns>The step.</returns>
     public static RecordingStep Next(
         RecordingMode wanted,
         RecordingMode now,
         bool own,
         bool heldOff,
-        bool pauseStuck)
+        bool pauseStuck,
+        bool known)
     {
         if (now == RecordingMode.Off)
         {
-            return wanted == RecordingMode.Off || heldOff ? RecordingStep.None : RecordingStep.Start;
+            return wanted == RecordingMode.Off || heldOff || !known ? RecordingStep.None : RecordingStep.Start;
         }
 
         if (!own)
@@ -55,7 +58,7 @@ public static class RecordingPlan
 
         return (wanted, now) switch
         {
-            (RecordingMode.Off, _) => RecordingStep.Stop,
+            (RecordingMode.Off, _) => known ? RecordingStep.Stop : RecordingStep.None,
             (RecordingMode.Paused, RecordingMode.Recording) => RecordingStep.Pause,
             (RecordingMode.Recording, RecordingMode.Paused) when !pauseStuck => RecordingStep.Resume,
             _ => RecordingStep.None,

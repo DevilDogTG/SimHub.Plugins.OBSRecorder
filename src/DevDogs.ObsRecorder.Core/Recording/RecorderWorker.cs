@@ -18,6 +18,9 @@ public sealed class RecorderWorker : IDisposable
     /// <summary>How often a refused command is tried.</summary>
     private const int Tries = 3;
 
+    /// <summary>How often a pause or resume is sent that OBS accepts and does not report.</summary>
+    private const int TriesUnreported = 10;
+
     /// <summary>More steps than any way to the wanted state needs; ends a round that OBS keeps undoing.</summary>
     private const int MostSteps = 20;
 
@@ -32,7 +35,7 @@ public sealed class RecorderWorker : IDisposable
 
     // Written under _gate by any thread.
     private RecorderOptions _options;
-    private DriveState _drive = DriveState.Nothing;
+    private DriveState _drive;
     private WantedState _wanted;
     private RecorderStatus _status;
     private int _optionsVersion;
@@ -42,10 +45,15 @@ public sealed class RecorderWorker : IDisposable
     // Set by ConnectNow on any thread, cleared by the worker.
     private volatile bool _hurry;
 
+    // Whether OBS has been this plugin's business: a truck game was seen, or its own recording was open. Never cleared.
+    private volatile bool _engaged;
+
     // Only the worker's own task changes these; Own reads the first from any thread.
     private readonly HashSet<string> _missingScenes = new(StringComparer.Ordinal);
     private volatile OwnRecording? _own;
     private RecordingMode? _reported;
+    private (RecordingMode Mode, DateTime Until)? _overdue;
+    private bool _due;
     private int? _heldOffJob;
     private DateTime _heldOffAt;
     private bool _stopping;
@@ -76,6 +84,7 @@ public sealed class RecorderWorker : IDisposable
         _remember = remember;
         _log = log;
         _timings = timings ?? new RecorderTimings();
+        _drive = DriveState.Nothing with { Known = own is null };
         _wanted = WantedState.From(_drive, options.Scenes);
         _status = new RecorderStatus(LinkState.NotSetUp, null, null, null, _wanted, null, null, null, options.WatchOnly, 0, 0, false, false);
         _running = Task.Run(RunAsync);
@@ -199,6 +208,7 @@ public sealed class RecorderWorker : IDisposable
 
         _wanted = wanted;
         _wantedVersion++;
+        _engaged |= wanted.Active;
         return true;
     }
 
@@ -335,6 +345,7 @@ public sealed class RecorderWorker : IDisposable
         }
 
         _ended = false;
+        _overdue = null;
         connection.RecordingChanged += change =>
         {
             _changes.Enqueue(change);
@@ -343,7 +354,7 @@ public sealed class RecorderWorker : IDisposable
         _ = connection.Closed.ContinueWith(_ => _wake.Set(), TaskScheduler.Default);
 
         await GreetAsync(connection, options).ConfigureAwait(false);
-        var due = CurrentWanted().Wanted.Active || _own is not null;
+        _due = CurrentWanted().Wanted.Active || _own is not null;
         while (CurrentOptions().Version == optionsVersion)
         {
             _stop.Token.ThrowIfCancellationRequested();
@@ -353,11 +364,15 @@ public sealed class RecorderWorker : IDisposable
             }
 
             TakeChanges(options.WatchOnly);
-            var (_, version) = CurrentWanted();
-            if (due || version != _settledVersion)
+            var (wanted, version) = CurrentWanted();
+            if (_due || version != _settledVersion)
             {
-                due = false;
-                if (options.WatchOnly)
+                _due = false;
+                if (LeavesObsAlone(wanted))
+                {
+                    // Until the wanted state changes.
+                }
+                else if (options.WatchOnly)
                 {
                     await CompareAsync(connection, version).ConfigureAwait(false);
                 }
@@ -375,6 +390,14 @@ public sealed class RecorderWorker : IDisposable
         }
     }
 
+    /// <summary>
+    /// Whether nothing is to be done: no truck game was found yet, though a recording of this plugin's is open, or none was
+    /// seen at all, so that OBS is not its business.
+    /// </summary>
+    /// <param name="wanted">The wanted state.</param>
+    /// <returns><see langword="true"/> when OBS is left as it is.</returns>
+    private bool LeavesObsAlone(WantedState wanted) => !wanted.Active && !(wanted.Known && _engaged);
+
     /// <summary>Reads what a new connection has to know: version, scenes, and whether the open recording is the plugin's own.</summary>
     /// <param name="connection">The connection.</param>
     /// <param name="options">The settings.</param>
@@ -389,6 +412,7 @@ public sealed class RecorderWorker : IDisposable
             Disown();
         }
 
+        _engaged |= _own is not null;
         var problem = MissingScenes();
         _lastLinkProblem = null;
         _log.Info($"Connected to OBS {obsVersion}{(options.WatchOnly ? ", watching only" : "")}{(_own is null ? "" : "; its recording is this plugin's")}.");
@@ -432,12 +456,19 @@ public sealed class RecorderWorker : IDisposable
         }
 
         var refusals = 0;
+        var unreported = 0;
         for (var i = 0; i < MostSteps; i++)
         {
             TakeChanges(false);
             var (wanted, _) = CurrentWanted();
+            if (LeavesObsAlone(wanted))
+            {
+                return;
+            }
+
             var (scene, recording) = await LookAsync(connection).ConfigureAwait(false);
-            var step = RecordingPlan.Next(wanted.Recording, recording.Mode, _own is not null, _heldOffJob == CurrentJob(), _pauseStuck);
+            var step = RecordingPlan.Next(
+                wanted.Recording, recording.Mode, _own is not null, _heldOffJob == CurrentJob(), _pauseStuck, wanted.Known);
 
             // The recording should show neither the paused nor the stopped scene: leave the recording first, then the scene.
             if (scene != wanted.Scene && !_missingScenes.Contains(wanted.Scene) && step is not (RecordingStep.Stop or RecordingStep.Pause))
@@ -459,12 +490,20 @@ public sealed class RecorderWorker : IDisposable
 
             try
             {
-                if (!await StepAsync(connection, step).ConfigureAwait(false))
+                if (await StepAsync(connection, step).ConfigureAwait(false))
                 {
-                    return; // reported; trying again would only send the same command twice
+                    refusals = 0;
+                    unreported = 0;
                 }
-
-                refusals = 0;
+                else if (step is RecordingStep.Start or RecordingStep.Stop || ++unreported == TriesUnreported)
+                {
+                    Report($"OBS did not report that its recording did {step.ToString().ToLowerInvariant()}.");
+                    return;
+                }
+                else
+                {
+                    _log.Info("OBS has not reported that yet; looking again.");
+                }
             }
             catch (ObsException ex) when (ex.Failure == ObsFailure.Refused)
             {
@@ -508,7 +547,10 @@ public sealed class RecorderWorker : IDisposable
         }
     }
 
-    /// <summary>Sends one recording command and waits until OBS reports that it is done.</summary>
+    /// <summary>
+    /// Sends one recording command and waits until OBS reports that it is done. A pause or resume gets less time than the
+    /// others: OBS says yes to a pause that comes too soon after a resume and drops it, and asking for one twice does no harm.
+    /// </summary>
     /// <param name="connection">The connection.</param>
     /// <param name="step">The command.</param>
     /// <returns><see langword="true"/> when OBS reported a change, <see langword="false"/> when it took too long.</returns>
@@ -533,14 +575,23 @@ public sealed class RecorderWorker : IDisposable
             _remember(_own);
         }
 
-        // Asking again too early would find the old state and send the command twice.
-        var end = DateTime.UtcNow + (step == RecordingStep.Stop ? _timings.Stop : _timings.Change);
+        var sentAt = DateTime.UtcNow;
+        var end = sentAt + step switch
+        {
+            RecordingStep.Start => _timings.Change,
+            RecordingStep.Stop => _timings.Stop,
+            _ => _timings.Confirm,
+        };
         while (_reported is null)
         {
             var left = end - DateTime.UtcNow;
             if (left <= TimeSpan.Zero)
             {
-                Report($"OBS did not report that its recording did {step.ToString().ToLowerInvariant()}.");
+                if (step is RecordingStep.Pause or RecordingStep.Resume)
+                {
+                    _overdue = (step == RecordingStep.Pause ? RecordingMode.Paused : RecordingMode.Recording, sentAt + _timings.Change);
+                }
+
                 return false;
             }
 
@@ -563,6 +614,12 @@ public sealed class RecorderWorker : IDisposable
         while (_changes.TryDequeue(out var change))
         {
             _reported = change.Mode;
+            if (_overdue is { } overdue)
+            {
+                _due |= change.Mode == overdue.Mode && DateTime.UtcNow < overdue.Until; // done late: it may be unwanted by now
+                _overdue = null;
+            }
+
             _ended = change.Mode == RecordingMode.Off;
             SetStatus(s => s with { Recording = change.Mode });
             if (watchOnly || change.Mode != RecordingMode.Off)
@@ -658,7 +715,7 @@ public sealed class RecorderWorker : IDisposable
         mode != RecordingMode.Off
         && _own is null
         && !CurrentOptions().Options.WatchOnly
-        && CurrentWanted().Wanted.Recording != RecordingMode.Off
+        && CurrentWanted().Wanted is { Known: true, Recording: not RecordingMode.Off }
         && _heldOffJob != CurrentJob();
 
     /// <summary>Watch only: lets the current recording setup do its work, then compares and logs.</summary>

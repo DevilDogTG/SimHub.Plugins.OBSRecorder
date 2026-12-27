@@ -21,7 +21,7 @@ public class RecordingRulesTests
     [InlineData(RecordingMode.Paused, RecordingMode.Paused, RecordingStep.None)]
     public void Next_OwnRecording_MovesTowardsWanted(RecordingMode wanted, RecordingMode now, RecordingStep step)
     {
-        RecordingPlan.Next(wanted, now, own: true, heldOff: false, pauseStuck: false).Should().Be(step);
+        RecordingPlan.Next(wanted, now, own: true, heldOff: false, pauseStuck: false, known: true).Should().Be(step);
     }
 
     [Theory]
@@ -30,7 +30,7 @@ public class RecordingRulesTests
     [InlineData(RecordingMode.Off, RecordingStep.Stop)]
     public void Next_PauseStuck_OnlyStops(RecordingMode wanted, RecordingStep step)
     {
-        RecordingPlan.Next(wanted, RecordingMode.Paused, own: true, heldOff: false, pauseStuck: true).Should().Be(step);
+        RecordingPlan.Next(wanted, RecordingMode.Paused, own: true, heldOff: false, pauseStuck: true, known: true).Should().Be(step);
     }
 
     [Theory]
@@ -40,7 +40,7 @@ public class RecordingRulesTests
     [InlineData(RecordingMode.Recording, RecordingMode.Paused)]
     public void Next_RecordingStartedByHand_IsLeftAlone(RecordingMode wanted, RecordingMode now)
     {
-        RecordingPlan.Next(wanted, now, own: false, heldOff: false, pauseStuck: false).Should().Be(RecordingStep.None);
+        RecordingPlan.Next(wanted, now, own: false, heldOff: false, pauseStuck: false, known: true).Should().Be(RecordingStep.None);
     }
 
     [Theory]
@@ -48,7 +48,19 @@ public class RecordingRulesTests
     [InlineData(RecordingMode.Paused)]
     public void Next_StoppedByHandInThisJob_IsNotStartedAgain(RecordingMode wanted)
     {
-        RecordingPlan.Next(wanted, RecordingMode.Off, own: false, heldOff: true, pauseStuck: false).Should().Be(RecordingStep.None);
+        RecordingPlan.Next(wanted, RecordingMode.Off, own: false, heldOff: true, pauseStuck: false, known: true).Should().Be(RecordingStep.None);
+    }
+
+    [Theory]
+    [InlineData(RecordingMode.Off, RecordingMode.Recording, RecordingStep.None)]
+    [InlineData(RecordingMode.Off, RecordingMode.Paused, RecordingStep.None)]
+    [InlineData(RecordingMode.Recording, RecordingMode.Off, RecordingStep.None)]
+    [InlineData(RecordingMode.Paused, RecordingMode.Off, RecordingStep.None)]
+    [InlineData(RecordingMode.Paused, RecordingMode.Recording, RecordingStep.Pause)]
+    [InlineData(RecordingMode.Recording, RecordingMode.Paused, RecordingStep.Resume)]
+    public void Next_NotKnownWhetherAJobIsOn_NeitherStartsNorStops(RecordingMode wanted, RecordingMode now, RecordingStep step)
+    {
+        RecordingPlan.Next(wanted, now, own: true, heldOff: false, pauseStuck: false, known: false).Should().Be(step);
     }
 
     [Theory]

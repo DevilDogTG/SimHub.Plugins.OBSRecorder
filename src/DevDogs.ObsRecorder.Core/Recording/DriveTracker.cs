@@ -37,12 +37,30 @@ public sealed class DriveTracker
     /// <summary>A job value that is missing keeps its last value this long.</summary>
     public static readonly TimeSpan JobHold = TimeSpan.FromSeconds(10);
 
+    /// <summary>After SimHub's start a game that it has not found by now does not run; it takes about five seconds to find one.</summary>
+    public static readonly TimeSpan GameFoundBy = TimeSpan.FromSeconds(30);
+
+    /// <summary>The game says that no job is on once its clock went on this long ago: the first readings may lack the job.</summary>
+    public static readonly TimeSpan JobSettles = TimeSpan.FromSeconds(2);
+
     private DateTime? _gameSeenAt;
     private DateTime? _jobKnownAt;
     private DateTime? _clockMovedAt;
     private DateTime? _runsSince;
+    private DateTime? _firstAt;
+    private DateTime? _firstMovedAt;
     private double? _clock;
     private bool _onJob;
+    private bool _known;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="DriveTracker"/> class.
+    /// </summary>
+    /// <param name="midJob">
+    /// Whether SimHub was closed during a job that is being recorded. The job then counts as on until the game says
+    /// otherwise: SimHub takes some seconds to find a game, and hears nothing from one that is paused.
+    /// </param>
+    public DriveTracker(bool midJob = false) => _known = !midJob;
 
     /// <summary>
     /// Gets a value indicating whether the job state is known (now, or a moment ago). When it is not, nothing is recorded.
@@ -69,12 +87,21 @@ public sealed class DriveTracker
         }
 
         JobKnown = Within(_jobKnownAt, JobHold, now);
-        return new DriveState(
-            Within(_gameSeenAt, GameGoneAfter, now),
-            JobKnown && _onJob,
-            IsPaused(reading, now),
-            reading.SenderRunning ?? true);
+        _firstAt ??= now;
+        var gameOn = Within(_gameSeenAt, GameGoneAfter, now);
+        var paused = IsPaused(reading, now);
+        _known = _known || (gameOn ? JobIsSaid(now) : _gameSeenAt is not null || !Within(_firstAt, GameFoundBy, now));
+        return new DriveState(gameOn, _known ? JobKnown && _onJob : gameOn, paused, reading.SenderRunning ?? true, _known);
     }
+
+    /// <summary>
+    /// Whether the running game says by now if a job is on: a job is believed at once, no job only when the game's clock went
+    /// on some moments ago.
+    /// </summary>
+    /// <param name="now">The time of the reading.</param>
+    /// <returns><see langword="true"/> when it does.</returns>
+    private bool JobIsSaid(DateTime now) =>
+        (JobKnown && _onJob) || (_firstMovedAt is { } moved && now - moved >= JobSettles);
 
     /// <summary>Whether something happened no longer ago than a span.</summary>
     /// <param name="at">When it happened, or <see langword="null"/> for never.</param>
@@ -119,6 +146,7 @@ public sealed class DriveTracker
         {
             _clock = clock;
             _clockMovedAt = now;
+            _firstMovedAt ??= now;
         }
 
         return !Within(_clockMovedAt, PauseAfter, now);

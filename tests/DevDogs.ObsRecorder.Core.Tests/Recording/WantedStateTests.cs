@@ -32,6 +32,15 @@ public class WantedStateTests
         wanted.Should().Be(new WantedState(true, scene, recording));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void From_DriveNotKnown_IsNotKnownEither(bool game)
+    {
+        WantedState.From(new DriveState(game, true, true, true, Known: false), _scenes).Known.Should().BeFalse();
+        WantedState.From(new DriveState(game, true, false, true), _scenes).Known.Should().BeTrue();
+    }
+
     [Fact]
     public void ToString_Always_NamesRecordingAndScene()
     {

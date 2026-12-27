@@ -90,8 +90,11 @@ public sealed record RecorderTimings
     /// <summary>Gets how long connecting or one request may take.</summary>
     public TimeSpan Request { get; init; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>Gets how long OBS may take to start, pause or resume after it accepted the command.</summary>
+    /// <summary>Gets how long OBS may take to start after it accepted the command, and how late it may still pause or resume.</summary>
     public TimeSpan Change { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Gets how long OBS has to report a pause or resume before it is looked at and asked again.</summary>
+    public TimeSpan Confirm { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>Gets how long OBS may take to finish the file.</summary>
     public TimeSpan Stop { get; init; } = TimeSpan.FromSeconds(30);

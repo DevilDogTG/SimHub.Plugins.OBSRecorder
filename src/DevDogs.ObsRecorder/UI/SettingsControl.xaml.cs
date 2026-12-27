@@ -75,7 +75,7 @@ public partial class SettingsControl : UserControl
     /// <param name="drive">What the player is doing.</param>
     /// <returns>The text.</returns>
     private static string Describe(DriveState drive) => !drive.GameOn
-        ? "No truck game"
+        ? (drive.Known ? "No truck game" : "Looking for the game: SimHub was started during a job")
         : (drive.OnJob ? "On a job" : "No job")
             + (drive.Paused ? ", paused" : ", driving")
             + (drive.SenderOn ? "" : "; the program that sends the picture is closed");
@@ -104,7 +104,9 @@ public partial class SettingsControl : UserControl
             _ => "Not connected, trying again",
         };
         GameText.Text = Describe(drive);
-        WantedText.Text = Describe(status.Wanted.Recording, status.Wanted.Scene);
+        WantedText.Text = status.Wanted is { Active: false, Known: false }
+            ? "Left as it is until the game is found"
+            : Describe(status.Wanted.Recording, status.Wanted.Scene);
         ObsText.Text = status.Recording is { } recording ? Describe(recording, status.Scene ?? "?") : "Unknown";
         var watching = status.WatchOnly ? Visibility.Visible : Visibility.Collapsed;
         WatchLabel.Visibility = watching;
