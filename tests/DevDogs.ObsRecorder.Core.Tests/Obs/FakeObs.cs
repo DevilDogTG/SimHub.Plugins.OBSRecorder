@@ -28,6 +28,8 @@ public sealed class FakeObs : IDisposable
     private readonly TcpListener _listener;
     private DateTime _startedAt;
     private DateTime _stoppedAt;
+    private DateTime _resumedAt;
+    private Task _window = Task.CompletedTask;
 
     public FakeObs(int port = 0)
     {
@@ -63,6 +65,17 @@ public sealed class FakeObs : IDisposable
     /// Gets how long OBS still finishes after it reported a stop: its status says recording, and a start is accepted and dropped.
     /// </summary>
     public TimeSpan StopLag { get; init; }
+
+    /// <summary>
+    /// Gets how long after a resume OBS accepts a pause and drops it: its sound has not caught up with the resume yet.
+    /// </summary>
+    public TimeSpan DropsPauseFor { get; init; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether OBS's window hangs: requests are answered as ever, but a pause or resume is
+    /// done only when it goes on, in the order they came.
+    /// </summary>
+    public bool WindowHangs { get; set; }
 
     private bool Finishing => Mode == RecordingMode.Off && DateTime.UtcNow - _stoppedAt < StopLag;
 
@@ -253,10 +266,10 @@ public sealed class FakeObs : IDisposable
                 then = () => ChangeAsync(RecordingMode.Off, "STOPPED");
                 break;
             case "PauseRecord" when Mode == RecordingMode.Recording:
-                then = () => ChangeAsync(RecordingMode.Paused, "PAUSED");
+                then = () => InWindowAsync(RecordingMode.Recording, RecordingMode.Paused, "PAUSED");
                 break;
             case "ResumeRecord" when Mode == RecordingMode.Paused:
-                then = () => ChangeAsync(RecordingMode.Recording, "RESUMED");
+                then = () => InWindowAsync(RecordingMode.Paused, RecordingMode.Recording, "RESUMED");
                 break;
             case "PauseRecord" when Mode == RecordingMode.Paused:
                 code = 502;
@@ -282,6 +295,29 @@ public sealed class FakeObs : IDisposable
         }
     }
 
+    /// <summary>Pauses or resumes as OBS's window does: one after the other, and only when that still makes sense.</summary>
+    private Task InWindowAsync(RecordingMode from, RecordingMode to, string state)
+    {
+        lock (_gate)
+        {
+            return _window = DoAsync(_window);
+        }
+
+        async Task DoAsync(Task before)
+        {
+            await before;
+            while (WindowHangs)
+            {
+                await Task.Delay(5, _stop.Token);
+            }
+
+            if (Mode == from && !(to == RecordingMode.Paused && DateTime.UtcNow - _resumedAt < DropsPauseFor))
+            {
+                await ChangeAsync(to, state);
+            }
+        }
+    }
+
     private async Task ChangeAsync(RecordingMode mode, string state)
     {
         if (state == "STARTED")
@@ -292,6 +328,10 @@ public sealed class FakeObs : IDisposable
         else if (state == "STOPPED")
         {
             _stoppedAt = DateTime.UtcNow;
+        }
+        else if (state == "RESUMED")
+        {
+            _resumedAt = DateTime.UtcNow;
         }
 
         Mode = mode;

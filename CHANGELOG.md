@@ -12,7 +12,8 @@ All notable changes to this project are documented here. The format follows
   run are left out.
 - **Switches scenes:** one for driving, one for a paused game, one for when there is nothing to record.
 - **Corrects itself:** when OBS was closed, restarted or out of reach, the plugin connects again and brings it to what it
-  should be doing. SimHub never waits for OBS.
+  should be doing. SimHub never waits for OBS. A pause that OBS accepts and does not do is sent again.
+- **Survives a SimHub restart:** a recording goes on while SimHub is closed during a job, and is taken up again afterwards.
 - **Leaves your recordings alone:** one that you start in OBS is never touched, and one that you stop starts again only with
   the next job.
 - **Says when OBS's pause is stuck**, a state in which OBS keeps saying *paused* and neither pauses nor resumes until it is

@@ -18,13 +18,18 @@ public sealed record SceneNames(
 /// <param name="OnJob">Whether a job is under way.</param>
 /// <param name="Paused">Whether the game stands still: paused, in a menu or loading.</param>
 /// <param name="SenderOn">Whether the program that sends the picture runs; <see langword="true"/> when none is needed.</param>
+/// <param name="Known">
+/// Whether SimHub has had time to see the game and the job; until then a missing game may only not have been found yet, and
+/// the job is assumed.
+/// </param>
 public sealed record DriveState(
     bool GameOn,
     bool OnJob,
     bool Paused,
-    bool SenderOn)
+    bool SenderOn,
+    bool Known = true)
 {
-    /// <summary>Gets the state before anything was read: no game.</summary>
+    /// <summary>Gets the state without a game.</summary>
     public static DriveState Nothing { get; } = new(false, false, true, true);
 }
 
@@ -34,10 +39,12 @@ public sealed record DriveState(
 /// <param name="Active">Whether there is something to show; when not, OBS is left alone once it is on the stopped scene.</param>
 /// <param name="Scene">The scene.</param>
 /// <param name="Recording">The recording.</param>
+/// <param name="Known">Whether this is certain; when not, no recording is started or stopped for it.</param>
 public sealed record WantedState(
     bool Active,
     string Scene,
-    RecordingMode Recording)
+    RecordingMode Recording,
+    bool Known = true)
 {
     /// <summary>
     /// Works out what OBS should do.
@@ -49,12 +56,12 @@ public sealed record WantedState(
     {
         if (!state.GameOn || !state.SenderOn)
         {
-            return new WantedState(false, scenes.Stopped, RecordingMode.Off);
+            return new WantedState(false, scenes.Stopped, RecordingMode.Off, state.Known);
         }
 
         return state.Paused
-            ? new WantedState(true, scenes.Paused, state.OnJob ? RecordingMode.Paused : RecordingMode.Off)
-            : new WantedState(true, scenes.Driving, state.OnJob ? RecordingMode.Recording : RecordingMode.Off);
+            ? new WantedState(true, scenes.Paused, state.OnJob ? RecordingMode.Paused : RecordingMode.Off, state.Known)
+            : new WantedState(true, scenes.Driving, state.OnJob ? RecordingMode.Recording : RecordingMode.Off, state.Known);
     }
 
     /// <summary>

@@ -30,7 +30,10 @@ Option B, with these rules:
   length.
 - A recording stopped in OBS during a job is not started again until the next job. When the link goes within ten seconds, OBS
   was closing: then it is.
-- After a command it waits for OBS to report the change, and does not send it twice.
+- After a command it waits for OBS to report the change. A start or stop is not sent twice. A pause or resume that is not
+  reported within a second is: OBS accepts a pause that comes too soon after a resume and drops it, because its sound has not
+  caught up yet, and a second one does no harm. The worker looks at OBS before each, and gives up after ten. When OBS does an
+  unreported one after all within ten seconds, the worker looks again whether it is still wanted.
 - OBS reports a stop a moment before it has finished the file. Until its status agrees, it accepts a start and drops it, so the
   worker waits for that before it starts the next recording.
 - OBS's pause can get stuck: a pause that comes while a recording is stopping sets a flag that no later recording clears, and
@@ -38,6 +41,10 @@ Option B, with these rules:
   to resume what it calls paused. The worker then sends no resume, goes on starting and stopping, and says so.
 - SimHub ends a plugin and makes a new one on every game switch, so the worker lives in a holder that bridges ten seconds.
 - When SimHub closes, a recording goes on.
+- After a SimHub start with the plugin's own recording open, "no game" and "no job" mean nothing at first: SimHub takes some
+  seconds to find the game, and gets no data from a paused one. Until a job is reported, the game's clock has gone on for two
+  seconds, the game has closed, or none was found in half a minute, the job counts as on, and no recording is started or
+  stopped.
 
 **Watch only** runs all of this but sends nothing: it logs the wanted state and, three seconds later, whether OBS is there. It
 is on in a new installation.

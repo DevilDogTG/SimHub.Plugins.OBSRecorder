@@ -8,7 +8,7 @@ namespace DevDogs.ObsRecorder.Core.Tests.Recording;
 public class DriveTrackerTests
 {
     private static readonly DateTime _start = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
-    private readonly DriveTracker _tracker = new();
+    private DriveTracker _tracker = new();
 
     private DriveState At(
         double seconds,
@@ -155,6 +155,63 @@ public class DriveTrackerTests
         Drive(0);
 
         At(2, clock: clock).Paused.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Update_NoRecordingWasOpen_IsKnownAtOnce()
+    {
+        At(0, process: false, job: false).Should().Be(DriveState.Nothing);
+        At(1, job: false).Should().Be(new DriveState(true, false, true, true));
+    }
+
+    [Fact]
+    public void Update_MidJob_NoGameIsBelievedAfterHalfAMinute()
+    {
+        _tracker = new DriveTracker(midJob: true);
+
+        At(0, process: false, job: false).Known.Should().BeFalse();
+        At(30, process: false, job: false).Known.Should().BeFalse();
+        At(30.1, process: false, job: false).Should().Be(DriveState.Nothing);
+    }
+
+    [Fact]
+    public void Update_MidJobAndTheGameIsPaused_TheJobIsAssumedForAsLongAsItTakes()
+    {
+        _tracker = new DriveTracker(midJob: true);
+        At(0, process: false, job: false);
+
+        At(5, paused: true, job: false).Should().Be(new DriveState(true, true, true, true, Known: false));
+        At(3600, paused: true, job: false).Should().Be(new DriveState(true, true, true, true, Known: false));
+    }
+
+    [Fact]
+    public void Update_MidJobAndTheJobIsOn_IsKnownAtOnce()
+    {
+        _tracker = new DriveTracker(midJob: true);
+        At(5, paused: true, job: false);
+
+        At(6, paused: true).Should().Be(new DriveState(true, true, true, true));
+    }
+
+    [Fact]
+    public void Update_MidJobAndTheJobIsOver_IsKnownOnceTheGameHasGoneOnForTwoSeconds()
+    {
+        _tracker = new DriveTracker(midJob: true);
+        At(5, paused: true, job: false, clock: 500);
+
+        At(6, job: false, clock: 600).Should().Be(new DriveState(true, true, true, true, Known: false));
+        At(7.9, job: false, clock: 700).OnJob.Should().BeTrue();
+        At(8, job: false, clock: 800).Should().Be(new DriveState(true, false, false, true));
+    }
+
+    [Fact]
+    public void Update_MidJobAndTheGameCloses_IsKnownThen()
+    {
+        _tracker = new DriveTracker(midJob: true);
+        At(5, paused: true, job: false);
+
+        At(8, process: false, job: false).Known.Should().BeFalse();
+        At(8.1, process: false, job: false).Should().Be(DriveState.Nothing);
     }
 
     [Theory]

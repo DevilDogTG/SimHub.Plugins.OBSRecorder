@@ -12,7 +12,7 @@ public sealed class RecorderHost : IDisposable
 {
     private readonly Func<string, bool> _isRunning;
     private readonly IRecorderLog _log;
-    private readonly DriveTracker _tracker = new();
+    private readonly DriveTracker _tracker;
     private readonly object _gate = new();
     private readonly Timer _timer;
     private volatile string? _process;
@@ -41,6 +41,7 @@ public sealed class RecorderHost : IDisposable
         _isRunning = isRunning;
         _log = log;
         _process = requiredProcess;
+        _tracker = new DriveTracker(midJob: own is not null);
         Worker = new RecorderWorker(options, own, remember, log);
         _timer = new Timer(_ => Look(), null, TimeSpan.Zero, interval ?? TimeSpan.FromSeconds(1));
     }

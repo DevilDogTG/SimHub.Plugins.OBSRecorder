@@ -19,6 +19,7 @@ public sealed class RecorderWorkerTests : IDisposable
     {
         Request = TimeSpan.FromMilliseconds(400),
         Change = TimeSpan.FromMilliseconds(600),
+        Confirm = TimeSpan.FromMilliseconds(100),
         Stop = TimeSpan.FromMilliseconds(600),
         RefusedRetry = TimeSpan.FromMilliseconds(20),
         Look = TimeSpan.FromMilliseconds(100),
@@ -44,9 +45,10 @@ public sealed class RecorderWorkerTests : IDisposable
         _obs.Dispose();
     }
 
-    private RecorderWorker Start(bool watchOnly = false)
+    private RecorderWorker Start(bool watchOnly = false, RecorderTimings? timings = null)
     {
-        _worker = new RecorderWorker(new RecorderOptions(_obs.Endpoint, _scenes, watchOnly), _kept, own => _kept = own, _log, _quick);
+        _worker = new RecorderWorker(
+            new RecorderOptions(_obs.Endpoint, _scenes, watchOnly), _kept, own => _kept = own, _log, timings ?? _quick);
         return _worker;
     }
 
@@ -655,6 +657,101 @@ public sealed class RecorderWorkerTests : IDisposable
         await UntilAsync(() => worker.Status.Problem is not null);
         worker.Status.Trouble.Should().Be("OBS does not finish its last recording, so this one was not started.");
         _obs.Commands.Should().Be("Drive, Start, Stop");
+    }
+
+    /// <summary>Pauses and resumes a job, with an OBS that drops a pause for a while after a resume.</summary>
+    private async Task<RecorderWorker> JustResumedAsync(TimeSpan dropsPauseFor, RecorderTimings? timings = null)
+    {
+        _obs.Dispose();
+        _obs = new FakeObs { DropsPauseFor = dropsPauseFor };
+        var worker = Start(timings: timings);
+        worker.Observe(_jobPaused);
+        await ObsIsAsync(RecordingMode.Paused, "Pause");
+        worker.Observe(_onJob);
+        await UntilAsync(() => _obs.Mode == RecordingMode.Recording && worker.Status.Recording == RecordingMode.Recording);
+        return worker;
+    }
+
+    [Fact]
+    public async Task Observe_PausedRightAfterAResume_PausesThoughObsDropsTheFirst()
+    {
+        var worker = await JustResumedAsync(
+            TimeSpan.FromMilliseconds(300), _quick with { Change = TimeSpan.FromMinutes(1) }); // it must not wait for that
+
+        worker.Observe(_jobPaused);
+
+        await ObsIsAsync(RecordingMode.Paused, "Pause");
+        _obs.Commands.Should().StartWith("Pause, Start, Pause, Drive, Resume, Pause, Pause");
+        worker.Status.Trouble.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Observe_ObsNeverDoesThePause_StopsAskingAndSaysSo()
+    {
+        var worker = await JustResumedAsync(TimeSpan.FromHours(1));
+
+        worker.Observe(_jobPaused);
+        await UntilAsync(() => worker.Status.Problem is not null);
+        var commands = _obs.Commands;
+        await Task.Delay(500, TestContext.Current.CancellationToken);
+
+        _obs.Commands.Should().Be(commands);
+        commands.Should().Be("Pause, Start, Pause, Drive, Resume, " + string.Join(", ", Enumerable.Repeat("Pause", 10)));
+        worker.Status.Trouble.Should().Be("OBS did not report that its recording did pause.");
+    }
+
+    [Fact]
+    public async Task Observe_DrivesOnBeforeALatePause_IsResumed()
+    {
+        var worker = Start();
+        worker.Observe(_onJob);
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+
+        _obs.WindowHangs = true;
+        worker.Observe(_jobPaused);
+        await UntilAsync(() => _obs.Commands.EndsWith("Pause", StringComparison.Ordinal));
+        worker.Observe(_onJob);
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        _obs.WindowHangs = false;
+        await UntilAsync(() => _obs.Commands.EndsWith("Resume", StringComparison.Ordinal));
+
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+        _obs.Recordings.Should().Be(1);
+        worker.Status.Trouble.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Observe_PausedAgainBeforeALateResume_IsPaused()
+    {
+        var worker = Start();
+        worker.Observe(_jobPaused);
+        await ObsIsAsync(RecordingMode.Paused, "Pause");
+
+        _obs.WindowHangs = true;
+        worker.Observe(_onJob);
+        await UntilAsync(() => _obs.Commands.EndsWith("Resume", StringComparison.Ordinal));
+        worker.Observe(_jobPaused);
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        _obs.WindowHangs = false;
+        await UntilAsync(() => _obs.Commands.EndsWith("Pause", StringComparison.Ordinal));
+
+        await ObsIsAsync(RecordingMode.Paused, "Pause");
+        worker.Status.Trouble.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Observe_PausedByHandLongAfterADroppedPause_IsLeftPaused()
+    {
+        var worker = await JustResumedAsync(TimeSpan.FromHours(1));
+        worker.Observe(_jobPaused);
+        await UntilAsync(() => worker.Status.Problem is not null);
+        worker.Observe(_onJob);
+        await Task.Delay(700, TestContext.Current.CancellationToken); // longer than a change may take
+
+        await _obs.ByHandAsync(RecordingMode.Paused);
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+
+        _obs.Mode.Should().Be(RecordingMode.Paused, "the user did that, not the plugin");
     }
 
     [Fact]
