@@ -50,6 +50,7 @@ public sealed class RecorderWorker : IDisposable
     private DateTime _heldOffAt;
     private bool _stopping;
     private bool _ended;
+    private bool _finishing;
     private bool _pauseStuck;
     private bool _notOwn;
     private int _settledVersion;
@@ -450,6 +451,12 @@ public sealed class RecorderWorker : IDisposable
                 return;
             }
 
+            if (step == RecordingStep.Start && _finishing)
+            {
+                await Task.Delay(_timings.RefusedRetry, _stop.Token).ConfigureAwait(false); // OBS would accept it and drop it
+                continue;
+            }
+
             try
             {
                 if (!await StepAsync(connection, step).ConfigureAwait(false))
@@ -478,7 +485,9 @@ public sealed class RecorderWorker : IDisposable
             }
         }
 
-        Report("OBS did not stay in the wanted state.");
+        Report(_finishing
+            ? "OBS does not finish its last recording, so this one was not started."
+            : "OBS did not stay in the wanted state.");
     }
 
     /// <summary>Switches the scene; a scene OBS does not have is reported and not asked for again on this link.</summary>
@@ -579,7 +588,8 @@ public sealed class RecorderWorker : IDisposable
 
     /// <summary>
     /// Asks OBS for its scene and recording, keeps the length of the plugin's own recording, and notes a stuck pause and a
-    /// recording that is not the plugin's.
+    /// recording that is not the plugin's. One that OBS reported as stopped is off, though OBS's status says recording until
+    /// it has finished the file.
     /// </summary>
     /// <param name="connection">The connection.</param>
     /// <returns>The scene and the recording.</returns>
@@ -587,6 +597,12 @@ public sealed class RecorderWorker : IDisposable
     {
         var scene = await connection.GetSceneAsync(_stop.Token).ConfigureAwait(false);
         var recording = await connection.GetRecordingAsync(_stop.Token).ConfigureAwait(false);
+        _finishing = _ended && recording.Mode != RecordingMode.Off;
+        if (_finishing)
+        {
+            recording = recording with { Mode = RecordingMode.Off };
+        }
+
         if (_own is not null && recording.Mode != RecordingMode.Off)
         {
             _own = _own with { Seen = recording.Length };
@@ -640,7 +656,6 @@ public sealed class RecorderWorker : IDisposable
     /// <returns><see langword="true"/> when that is so.</returns>
     private bool IsNotOwn(RecordingMode mode) =>
         mode != RecordingMode.Off
-        && !_ended // OBS reports a stop a moment before its status does: this is still the old one
         && _own is null
         && !CurrentOptions().Options.WatchOnly
         && CurrentWanted().Wanted.Recording != RecordingMode.Off
