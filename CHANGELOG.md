@@ -15,6 +15,9 @@ All notable changes to this project are documented here. The format follows
   should be doing. SimHub never waits for OBS.
 - **Leaves your recordings alone:** one that you start in OBS is never touched, and one that you stop starts again only with
   the next job.
+- **Says when OBS's pause is stuck**, a state in which OBS keeps saying *paused* and neither pauses nor resumes until it is
+  restarted. The page says so as soon as it happens, also between two jobs.
+- **Says when a recording is not its own:** while a job should be recorded and OBS has a recording open that you started.
 - **Watch only**, on in a new installation: sends OBS nothing and logs what the plugin would do, and whether OBS did the same.
 - **Only while a program runs here**, for two PCs: records only while the program that sends the game picture runs.
 - **Save and connect:** address, port and password are saved together, after OBS has accepted them, and the page says whether
