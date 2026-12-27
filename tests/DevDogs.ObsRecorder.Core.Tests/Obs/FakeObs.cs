@@ -59,8 +59,12 @@ public sealed class FakeObs : IDisposable
     /// </summary>
     public bool PauseStuck { get; set; }
 
-    /// <summary>Gets how long the status still says recording after a stop was reported.</summary>
+    /// <summary>
+    /// Gets how long OBS still finishes after it reported a stop: its status says recording, and a start is accepted and dropped.
+    /// </summary>
     public TimeSpan StopLag { get; init; }
+
+    private bool Finishing => Mode == RecordingMode.Off && DateTime.UtcNow - _stoppedAt < StopLag;
 
     public string Scene { get; set; } = "Stop";
 
@@ -226,7 +230,7 @@ public sealed class FakeObs : IDisposable
                 data["currentProgramSceneName"] = Scene;
                 break;
             case "GetRecordStatus":
-                data["outputActive"] = Mode != RecordingMode.Off || DateTime.UtcNow - _stoppedAt < StopLag;
+                data["outputActive"] = Mode != RecordingMode.Off || Finishing;
                 data["outputPaused"] = Mode == RecordingMode.Paused || PauseStuck;
                 data["outputDuration"] = Mode == RecordingMode.Off ? 0 : (DateTime.UtcNow - _startedAt).TotalMilliseconds;
                 break;
@@ -235,6 +239,8 @@ public sealed class FakeObs : IDisposable
                 break;
             case "SetCurrentProgramScene":
                 code = 600;
+                break;
+            case "StartRecord" when Finishing:
                 break;
             case "StartRecord" when Mode == RecordingMode.Off:
                 then = async () =>

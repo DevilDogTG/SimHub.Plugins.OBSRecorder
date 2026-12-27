@@ -597,21 +597,64 @@ public sealed class RecorderWorkerTests : IDisposable
         worker.Status.Trouble.Should().Be("The recording was stopped in OBS. It starts again with the next job.");
     }
 
-    [Fact]
-    public async Task NotOwn_StatusStillSaysRecordingAfterTheStop_IsNotSaid()
+    /// <summary>Records a job and ends it, with an OBS that still finishes the file for a while after it reported the stop.</summary>
+    private async Task<RecorderWorker> FinishingAsync(TimeSpan lag)
     {
         _obs.Dispose();
-        _obs = new FakeObs { StopLag = TimeSpan.FromMilliseconds(500) };
+        _obs = new FakeObs { StopLag = lag };
         var worker = Start();
         worker.Observe(_onJob);
         await ObsIsAsync(RecordingMode.Recording, "Drive");
-
         worker.Observe(_driving);
-        await UntilAsync(() => _obs.Mode == RecordingMode.Off);
-        worker.Observe(_jobPaused); // the next job is taken while OBS's status still says recording
+        await UntilAsync(() => _obs.Mode == RecordingMode.Off && !_log.Lines.IsEmpty && _log.Lines.Last().StartsWith("Recording saved", StringComparison.Ordinal));
+        return worker;
+    }
+
+    [Fact]
+    public async Task Observe_NextJobWhileObsFinishesTheFile_IsRecorded()
+    {
+        var worker = await FinishingAsync(TimeSpan.FromMilliseconds(250));
+
+        worker.Observe(_onJob);
+
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+        _obs.Commands.Should().Be("Drive, Start, Stop, Start", "OBS drops a start that comes too early");
+        _obs.Recordings.Should().Be(2);
+        worker.Status.Trouble.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Observe_NextJobBeginsPausedWhileObsFinishesTheFile_IsRecordedAndNotTakenForAnothers()
+    {
+        var worker = await FinishingAsync(TimeSpan.FromMilliseconds(250));
+
+        worker.Observe(_jobPaused);
+
+        await ObsIsAsync(RecordingMode.Paused, "Pause");
+        _obs.Commands.Should().Be("Drive, Start, Stop, Pause, Start, Pause");
+        Said(RecorderStatus.NotOwnText).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Status_WhileObsFinishesTheFile_SaysNotRecording()
+    {
+        var worker = await FinishingAsync(TimeSpan.FromSeconds(5));
+
         await Task.Delay(300, TestContext.Current.CancellationToken);
 
-        Said(RecorderStatus.NotOwnText).Should().Be(0);
+        worker.Status.Recording.Should().Be(RecordingMode.Off);
+    }
+
+    [Fact]
+    public async Task Observe_ObsNeverFinishesTheFile_GivesUpAndSaysSo()
+    {
+        var worker = await FinishingAsync(TimeSpan.FromHours(1));
+
+        worker.Observe(_onJob);
+
+        await UntilAsync(() => worker.Status.Problem is not null);
+        worker.Status.Trouble.Should().Be("OBS does not finish its last recording, so this one was not started.");
+        _obs.Commands.Should().Be("Drive, Start, Stop");
     }
 
     [Fact]

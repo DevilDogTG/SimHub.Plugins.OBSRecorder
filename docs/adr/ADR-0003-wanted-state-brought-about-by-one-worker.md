@@ -31,6 +31,8 @@ Option B, with these rules:
 - A recording stopped in OBS during a job is not started again until the next job. When the link goes within ten seconds, OBS
   was closing: then it is.
 - After a command it waits for OBS to report the change, and does not send it twice.
+- OBS reports a stop a moment before it has finished the file. Until its status agrees, it accepts a start and drops it, so the
+  worker waits for that before it starts the next recording.
 - OBS's pause can get stuck: a pause that comes while a recording is stopping sets a flag that no later recording clears, and
   OBS says paused and refuses to resume until it is restarted. OBS shows that flag while nothing is recorded, or by refusing
   to resume what it calls paused. The worker then sends no resume, goes on starting and stopping, and says so.
