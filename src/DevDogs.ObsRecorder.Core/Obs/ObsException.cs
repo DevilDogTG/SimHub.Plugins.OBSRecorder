@@ -34,6 +34,9 @@ public sealed class ObsException : Exception
     /// <summary>OBS's code for a request that names something it does not have.</summary>
     public const int NotFoundCode = 600;
 
+    /// <summary>OBS's code for resuming a recording that is not paused.</summary>
+    public const int NotPausedCode = 503;
+
     /// <summary>Initializes a new instance of the <see cref="ObsException"/> class.</summary>
     /// <param name="failure">What went wrong.</param>
     /// <param name="message">What went wrong, for the user.</param>
