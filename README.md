@@ -1,7 +1,7 @@
 # DevDogs OBS Recorder
 
 A [SimHub](https://www.simhubdash.com/) plugin that records your games in [OBS Studio](https://obsproject.com/): it starts, pauses
-and stops the recording and switches scenes as you play. When, you say in a profile for each game, with SimHub's values and
+and stops the recording, switches scenes and mutes sound sources as you play. When, you say in a profile for each game, with SimHub's values and
 formulas. One for jobs in Euro Truck Simulator 2 and American Truck Simulator is ready to use.
 
 ## What it does
@@ -73,21 +73,29 @@ formula and what OBS should do while it says yes. For example:
 
 | | Condition | While | Actions |
 |---|---|---|---|
-| 1 | Paused | `[DataCorePlugin.GamePaused]` | Recording: *Pause*, Scene: *Break* |
+| 1 | Paused | `[DataCorePlugin.GamePaused]` | Recording: *Pause*, Scene: *Break*, Sound: *Mic* *Mute* |
 | 2 | Fined | the amount of the fine has just changed, for 5 s | Scene: *Fine* |
 | 3 | On a job | `[DDTruckPlugin.Job.InProgress]` | Recording: *Record* |
 | | Otherwise | | Scene: *Road* |
 
-- **Several can be active at once.** Recording and scene are decided apart: for each, the uppermost active condition with such an
-  action decides. The arrows change the order. *Otherwise* is always active and always the last.
+- **Several can be active at once.** Recording, scene and each sound source are decided apart: for each, the uppermost active condition with
+  such an action decides. The arrows change the order. *Otherwise* is always active and always the last.
 - **It is no script.** Nothing is sent when a condition begins or ends: the list says what OBS should be doing right now, and the
   plugin sees to it. So there is no condition for *resume* or *stop*. When *Paused* ends, *On a job* counts again and the recording
   goes on; when that ends too, it stops.
 - **Recording** can be *Record*, *Pause* or *Do not record*. *Pause* counts only while a condition below it wants to record.
+- **Sound** mutes or unmutes a sound source of OBS, and **Volume** sets how loud it is, in dB as in OBS's mixer: 0 is as loud as the
+  source is, -20 is quiet. A condition can have as many of these as you want.
+- **Sound goes back by itself.** When no active condition decides a source any more, it gets back what it had before the plugin
+  changed it: *Paused* mutes the mic, and nothing else is needed to turn it on again. The same when the game closes, when you turn the
+  plugin off, and after a SimHub restart. What you change in OBS meanwhile stays as you set it.
+- **To change where the sound comes from,** mute one source and unmute another. Windows' own output device is out of OBS's reach, so
+  the plugin cannot switch that.
 - **for ... s** makes a condition active for that long each time its formula begins to say yes, whatever it says after that. Empty: for
   as long as it says yes.
 - **or while this stands still**, for a condition that pauses: a property that moves while the game goes on, for example its clock.
-- **The dots:** green is active, or in effect; grey is not. Yellow is a formula that does not work or a scene that OBS does not have. Hold
+- **The dots:** green is active, or in effect; grey is not. Yellow is a formula that does not work or a scene or
+  sound source that OBS does not have. Hold
   the mouse over one to read more.
 - **After a button picked it:** stay with this profile for the game, next time too, or let the game choose again when it closes.
 - **Formulas are SimHub's own** (NCalc or JavaScript), typed or made in SimHub's editor with the button beside the field.
@@ -173,7 +181,7 @@ SimHub's log has both too.
 | `DDObsRecorderPlugin.Recording` | bool | OBS is recording, not paused |
 | `DDObsRecorderPlugin.RecordingPaused` | bool | OBS has a paused recording |
 | `DDObsRecorderPlugin.Scene` | text | OBS's scene |
-| `DDObsRecorderPlugin.Wanted` | text | What OBS should be doing, for example `Recording on Driving`; empty while the plugin is off |
+| `DDObsRecorderPlugin.Wanted` | text | What OBS should be doing, for example `Recording on Driving` or `Paused on Break, Mic muted`; empty while the plugin is off |
 | `DDObsRecorderPlugin.Profile` | text | The profile in use; empty when the game has none |
 | `DDObsRecorderPlugin.Enabled` | bool | The plugin is on |
 | `DDObsRecorderPlugin.WatchOnly` | bool | *Watch only* is on |

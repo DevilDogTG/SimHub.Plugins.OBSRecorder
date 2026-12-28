@@ -10,8 +10,10 @@ All notable changes to this project are documented here. The format follows
 - **Profiles for any game:** a profile says for which games it is, and what OBS should do in them. A game without a profile is not
   recorded.
 - **Conditions with actions:** a profile has a list of as many conditions as you want, each with one of SimHub's own formulas and
-  what OBS should do while it says yes: record, pause, not record, or show a scene. The upper one wins. A condition can also count for
+  what OBS should do while it says yes: record, pause, not record, show a scene, or change the sound. The upper one wins. A condition can also count for
   some seconds only, for example after a fine. The page shows which ones are active and which actions are in effect.
+- **Sound:** a condition can mute or unmute OBS's sound sources and set their volume. When no condition asks for it any more, the plugin
+  puts back what it was before.
 - **Templates to change:** *Trucks*, for jobs in Euro Truck Simulator 2 and American Truck Simulator; *Assetto Corsa*, for your
   time on the track; *No game running*, for a program that is no game; and an empty one.
 - **A profile for when no game runs:** its own scene, and a recording when its formula says so. Going from there into a game and

@@ -173,6 +173,66 @@ public sealed class ObsConnection : IDisposable
         RequestAsync("SetCurrentProgramScene", new JObject { ["sceneName"] = name }, cancellationToken);
 
     /// <summary>
+    /// The names of OBS's sources that have sound. OBS says for none of them whether it does, but refuses to say whether one
+    /// without is muted.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The names in alphabetical order.</returns>
+    public async Task<IReadOnlyList<string>> GetSoundSourcesAsync(CancellationToken cancellationToken)
+    {
+        var data = await RequestAsync("GetInputList", null, cancellationToken).ConfigureAwait(false);
+        var names = new List<string>();
+        foreach (var name in (data["inputs"] as JArray ?? []).Select(i => (string?)i["inputName"]).OfType<string>())
+        {
+            try
+            {
+                await GetSoundAsync(SoundKind.Mute, name, cancellationToken).ConfigureAwait(false);
+                names.Add(name);
+            }
+            catch (ObsException ex) when (ex.Failure == ObsFailure.Refused)
+            {
+                // A camera or a picture, for example.
+            }
+        }
+
+        names.Sort(StringComparer.CurrentCultureIgnoreCase);
+        return names;
+    }
+
+    /// <summary>
+    /// How a sound source is set.
+    /// </summary>
+    /// <param name="kind">What of it.</param>
+    /// <param name="source">The source's name.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The value; see <see cref="SoundKind"/>.</returns>
+    public async Task<double> GetSoundAsync(
+        SoundKind kind,
+        string source,
+        CancellationToken cancellationToken)
+    {
+        var name = new JObject { ["inputName"] = source };
+        if (kind == SoundKind.Mute)
+        {
+            var mute = await RequestAsync("GetInputMute", name, cancellationToken).ConfigureAwait(false);
+            return (bool?)mute["inputMuted"] == true ? 1 : 0;
+        }
+
+        var volume = await RequestAsync("GetInputVolume", name, cancellationToken).ConfigureAwait(false);
+        return (double?)volume["inputVolumeDb"] ?? SoundSetting.Silent;
+    }
+
+    /// <summary>
+    /// Sets a sound source.
+    /// </summary>
+    /// <param name="setting">What to set.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>A task that completes when OBS has accepted it.</returns>
+    public Task SetSoundAsync(SoundSetting setting, CancellationToken cancellationToken) => setting.Kind == SoundKind.Mute
+        ? RequestAsync("SetInputMute", new JObject { ["inputName"] = setting.Source, ["inputMuted"] = setting.Value > 0 }, cancellationToken)
+        : RequestAsync("SetInputVolume", new JObject { ["inputName"] = setting.Source, ["inputVolumeDb"] = setting.Value }, cancellationToken);
+
+    /// <summary>
     /// What OBS's recording does.
     /// </summary>
     /// <param name="cancellationToken">Cancels the request.</param>

@@ -110,7 +110,7 @@ public sealed class TurnedOffTests : IDisposable
         }
 
         worker.ConnectNow();
-        worker.RefreshScenes();
+        worker.RefreshNames();
         await Task.Delay(300, TestContext.Current.CancellationToken);
 
         (_obs.Commands, _obs.Connections, worker.Status.Link).Should().Be((commands, connections, LinkState.Off));

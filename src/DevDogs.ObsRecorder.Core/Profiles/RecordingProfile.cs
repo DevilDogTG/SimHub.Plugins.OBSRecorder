@@ -83,6 +83,13 @@ public sealed class RecordingProfile
         Conditions.Where(c => c.IsUsed()).Select(c => c.Says(ActionTypes.Scene)).Where(s => s is not null).Select(s => s!);
 
     /// <summary>
+    /// The sound sources it can ask for.
+    /// </summary>
+    /// <returns>Their names as entered.</returns>
+    public IEnumerable<string> SoundNames() =>
+        Conditions.Where(c => c.IsUsed()).SelectMany(c => c.Actions).Select(a => a.ToSound()?.Source).OfType<string>();
+
+    /// <summary>
     /// Fills in what a file edited by hand may lack, and turns what an earlier test build saved into conditions.
     /// </summary>
     /// <returns><see langword="true"/> when there was something to turn.</returns>

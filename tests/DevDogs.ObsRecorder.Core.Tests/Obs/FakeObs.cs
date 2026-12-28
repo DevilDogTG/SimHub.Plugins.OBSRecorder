@@ -45,6 +45,10 @@ public sealed class FakeObs : IDisposable
 
     public List<string> Scenes { get; init; } = ["Stop", "Pause", "Drive"];
 
+    /// <summary>Gets the sources with sound: whether each is muted, and its volume in dB. There is a camera without sound too.</summary>
+    public ConcurrentDictionary<string, (bool Muted, double Volume)> Sounds { get; } = new(
+        new Dictionary<string, (bool, double)> { ["Mic"] = (false, 0), ["Game"] = (false, -6.5) });
+
     public TimeSpan StartTime { get; init; } = TimeSpan.FromMilliseconds(60);
 
     /// <summary>Gets or sets a value indicating whether it takes requests without answering, like an OBS that hangs.</summary>
@@ -224,7 +228,14 @@ public sealed class FakeObs : IDisposable
         {
             lock (_gate)
             {
-                _commands.Add(type == "SetCurrentProgramScene" ? (string)request["requestData"]!["sceneName"]! : type.Replace("Record", ""));
+                var details = request["requestData"];
+                _commands.Add(type switch
+                {
+                    "SetCurrentProgramScene" => (string)details!["sceneName"]!,
+                    "SetInputMute" => ((bool)details!["inputMuted"]! ? "Mute " : "Unmute ") + details["inputName"],
+                    "SetInputVolume" => FormattableString.Invariant($"{details!["inputName"]} {(double)details["inputVolumeDb"]!:0.#} dB"),
+                    _ => type.Replace("Record", ""),
+                });
             }
         }
 
@@ -252,6 +263,12 @@ public sealed class FakeObs : IDisposable
                 break;
             case "SetCurrentProgramScene":
                 code = 600;
+                break;
+            case "GetInputList":
+                data["inputs"] = new JArray(Sounds.Keys.Append("Camera").Select(s => new JObject { ["inputName"] = s }));
+                break;
+            case "GetInputMute" or "SetInputMute" or "GetInputVolume" or "SetInputVolume":
+                code = Sound(type, (JObject)request["requestData"]!, data);
                 break;
             case "StartRecord" when Finishing:
                 break;
@@ -293,6 +310,33 @@ public sealed class FakeObs : IDisposable
         {
             _ = then();
         }
+    }
+
+    /// <summary>Answers for a sound source. OBS keeps a volume as a factor, so in dB it comes back a little different.</summary>
+    private int Sound(string type, JObject request, JObject data)
+    {
+        var name = (string)request["inputName"]!;
+        if (!Sounds.TryGetValue(name, out var sound))
+        {
+            return name == "Camera" ? 604 : 600;
+        }
+
+        Sounds[name] = sound = type switch
+        {
+            "SetInputMute" => ((bool)request["inputMuted"]!, sound.Volume),
+            "SetInputVolume" => (sound.Muted, (double)request["inputVolumeDb"]! + 0.00001),
+            _ => sound,
+        };
+        if (type == "GetInputMute")
+        {
+            data["inputMuted"] = sound.Muted;
+        }
+        else if (type == "GetInputVolume")
+        {
+            data["inputVolumeDb"] = sound.Volume;
+        }
+
+        return 100;
     }
 
     /// <summary>Pauses or resumes as OBS's window does: one after the other, and only when that still makes sense.</summary>

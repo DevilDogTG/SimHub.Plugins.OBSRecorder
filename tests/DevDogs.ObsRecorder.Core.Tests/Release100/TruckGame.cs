@@ -29,7 +29,7 @@ public static class TruckGame
     }
 
     public static RecorderOptions Options(ObsEndpoint endpoint, bool watchOnly = false) =>
-        new(endpoint, new SceneSet(["Drive", "Pause", "Stop"]), watchOnly);
+        new(endpoint, new NameSet(["Drive", "Pause", "Stop"]), watchOnly);
 
     public static HostSettings Settings(ObsEndpoint endpoint, string? process = null) =>
         new(Options(endpoint), process, [Profile()], "Stop");

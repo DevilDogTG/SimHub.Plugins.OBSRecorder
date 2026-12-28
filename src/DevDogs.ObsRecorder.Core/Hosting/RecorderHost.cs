@@ -47,6 +47,8 @@ public sealed class RecorderHost : IDisposable
     /// <param name="log">Where to write what happens.</param>
     /// <param name="isRunning">Whether a process of a name runs.</param>
     /// <param name="interval">How often to look for the program; every second when <see langword="null"/>.</param>
+    /// <param name="changedSounds">The sound settings the plugin had changed when SimHub last ran and has to put back, if any.</param>
+    /// <param name="rememberSounds">Keeps those for the next run.</param>
     public RecorderHost(
         HostSettings settings,
         OwnRecording? own,
@@ -54,15 +56,24 @@ public sealed class RecorderHost : IDisposable
         ProfilePicks picks,
         IRecorderLog log,
         Func<string, bool> isRunning,
-        TimeSpan? interval = null)
+        TimeSpan? interval = null,
+        IReadOnlyList<ChangedSound>? changedSounds = null,
+        Action<IReadOnlyList<ChangedSound>>? rememberSounds = null)
     {
         _isRunning = isRunning;
         _log = log;
         _settings = settings;
         _picks = picks;
         _process = settings.RequiredProcess;
-        _tracker = new ProfileTracker(midRecording: own is not null);
-        Worker = new RecorderWorker(settings.Options, own, remember, log);
+        Worker = new RecorderWorker(
+            settings.Options,
+            own,
+            remember,
+            log,
+            null,
+            changedSounds,
+            rememberSounds);
+        _tracker = new ProfileTracker(midRecording: own is not null || Worker.ChangedSounds.Count > 0);
         _timer = new Timer(_ => Look(), null, TimeSpan.Zero, interval ?? TimeSpan.FromSeconds(1));
     }
 
@@ -133,7 +144,7 @@ public sealed class RecorderHost : IDisposable
             Drive = _tracker.Update(look, chosen, formulas, _process is null || _processRuns, now);
             FormulaProblem = _tracker.Problem;
             Playing = _game;
-            scenes = new SceneNames(_tracker.Scene, Named(_settings.StoppedScene));
+            scenes = new SceneNames(_tracker.Scene, Named(_settings.StoppedScene)) { Sounds = _tracker.Sounds };
             ForgetPicks(look, chosen);
         }
 

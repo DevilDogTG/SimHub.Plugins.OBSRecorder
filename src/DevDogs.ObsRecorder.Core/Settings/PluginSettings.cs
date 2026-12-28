@@ -101,6 +101,9 @@ public sealed class PluginSettings
     /// <summary>Gets or sets the recording the plugin started, so it knows it again after a SimHub restart.</summary>
     public OwnRecording? Own { get; set; }
 
+    /// <summary>Gets or sets the sound settings the plugin changed in OBS and has to put back, over a SimHub restart too.</summary>
+    public List<ChangedSound> ChangedSounds { get; set; } = [];
+
     /// <summary>
     /// Brings settings as read, or new ones, to their present form. Those of 1.0.0, which knew the truck games only, become the
     /// profile for them with the same scenes, and Watch only is switched on once, so that the user can compare first. Profiles of
@@ -111,6 +114,7 @@ public sealed class PluginSettings
     {
         Profiles = [.. (Profiles ?? []).Where(p => p is not null)];
         Picks = [.. (Picks ?? []).Where(p => p is { Game: not null, Profile: not null })];
+        ChangedSounds = [.. (ChangedSounds ?? []).Where(c => c is { Source: not null })];
         var old = Profiles.Count(p => p.FillGaps()); // each of them, so not Any
         if (Form >= WithProfiles)
         {
@@ -166,9 +170,9 @@ public sealed class PluginSettings
     public HostSettings ToHost(string password)
     {
         var profiles = Profiles.Select(p => p.Copy()).ToList();
-        var scenes = new SceneSet(profiles.SelectMany(p => p.SceneNames()).Append(StoppedScene));
+        var scenes = new NameSet(profiles.SelectMany(p => p.SceneNames()).Append(StoppedScene));
         return new HostSettings(
-            new RecorderOptions(new ObsEndpoint(Host.Trim(), Port, password), scenes, WatchOnly, Enabled),
+            new RecorderOptions(new ObsEndpoint(Host.Trim(), Port, password), scenes, WatchOnly, Enabled, new NameSet(profiles.SelectMany(p => p.SoundNames()))),
             RequiredProcess(),
             profiles,
             StoppedScene);

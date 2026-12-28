@@ -160,7 +160,7 @@
                   </Grid.RowDefinitions>
                   <TextBlock Style="{StaticResource Label}" Text="Nothing to record"
                              ToolTip="Shown once when the game closes; then OBS is yours. The other scenes are in the profile." />
-                  <local:SceneField x:Name="StoppedSceneBox" Grid.Column="1" />
+                  <local:ObsNameField x:Name="StoppedSceneBox" Grid.Column="1" />
                 </Grid>
               </styles:SHSubSection>
             </StackPanel>

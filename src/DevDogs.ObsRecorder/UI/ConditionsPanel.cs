@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Controls;
 using DevDogs.ObsRecorder.Core.Profiles;
+using DevDogs.ObsRecorder.Core.Recording;
 
 namespace DevDogs.ObsRecorder.UI;
 
@@ -13,7 +14,7 @@ internal sealed class ConditionsPanel : StackPanel
 {
     private readonly Action<Action> _change;
     private List<ProfileCondition> _conditions = [];
-    private IReadOnlyList<string>? _scenes;
+    private RecorderStatus? _obs;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ConditionsPanel"/> class.
@@ -38,21 +39,21 @@ internal sealed class ConditionsPanel : StackPanel
                 i < conditions.Count - 2)); // the last one stays the last
         }
 
-        Refresh(null, _scenes);
+        Refresh(null, _obs);
     }
 
     /// <summary>
     /// Shows how the conditions stand right now.
     /// </summary>
     /// <param name="readouts">One for each; <see langword="null"/> or another number while they are not known.</param>
-    /// <param name="scenes">OBS's scenes; <see langword="null"/> while it is away.</param>
-    public void Refresh(IReadOnlyList<ConditionReadout>? readouts, IReadOnlyList<string>? scenes)
+    /// <param name="obs">What OBS has; <see langword="null"/> before anything is known.</param>
+    public void Refresh(IReadOnlyList<ConditionReadout>? readouts, RecorderStatus? obs)
     {
-        _scenes = scenes;
+        _obs = obs;
         var cards = Children.OfType<ConditionCard>().ToList();
         for (var i = 0; i < cards.Count; i++)
         {
-            cards[i].Refresh(readouts?.Count == cards.Count ? readouts[i] : null, scenes);
+            cards[i].Refresh(readouts?.Count == cards.Count ? readouts[i] : null, obs);
         }
     }
 

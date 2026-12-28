@@ -1,67 +1,78 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 
 namespace DevDogs.ObsRecorder.UI;
 
 /// <summary>
-/// Edits the name of an OBS scene and says when OBS has none of that name.
+/// Edits the name of an OBS scene, or of a sound source, and says when OBS has none of that name.
 /// </summary>
-public partial class SceneField : UserControl
+public partial class ObsNameField : UserControl
 {
-    private string _scene = "";
+    private string _value = "";
     private IReadOnlyList<string>? _offered;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="SceneField"/> class.
+    /// Initializes a new instance of the <see cref="ObsNameField"/> class.
     /// </summary>
-    public SceneField() => InitializeComponent();
+    public ObsNameField() => InitializeComponent();
 
-    /// <summary>Raised when the user has changed the scene.</summary>
+    /// <summary>Raised when the user has changed the name.</summary>
     public event EventHandler? Edited;
 
     /// <summary>Gets or sets what it says beside an empty field.</summary>
     internal string EmptyNote { get; set; } = "Empty: OBS keeps its scene";
 
-    /// <summary>Gets a value indicating whether OBS has no scene of that name.</summary>
-    internal bool IsMissing => _scene.Trim().Length > 0 && _offered?.Contains(_scene.Trim()) == false;
+    /// <summary>Gets or sets what it says when OBS has nothing of that name.</summary>
+    internal string MissingNote { get; set; } = "OBS has no scene of that name";
 
-    /// <summary>Gets or sets the scene. Setting it raises nothing.</summary>
-    public string Scene
+    /// <summary>Gets or sets what else stands in the line, between the field and its note.</summary>
+    internal UIElement? Beside
     {
-        get => _scene;
+        get => BesidePlace.Content as UIElement;
+        set => BesidePlace.Content = value;
+    }
+
+    /// <summary>Gets a value indicating whether OBS has nothing of that name.</summary>
+    internal bool IsMissing => _value.Trim().Length > 0 && _offered?.Contains(_value.Trim()) == false;
+
+    /// <summary>Gets or sets the name. Setting it raises nothing.</summary>
+    public string Value
+    {
+        get => _value;
         set
         {
-            _scene = value;
+            _value = value;
             Field.Text = value;
             ShowNote();
         }
     }
 
     /// <summary>
-    /// Offers OBS's scenes.
+    /// Offers the names OBS has.
     /// </summary>
-    /// <param name="scenes">The scenes; <see langword="null"/> while OBS is away.</param>
-    internal void Offer(IReadOnlyList<string>? scenes)
+    /// <param name="names">The names; <see langword="null"/> while OBS is away.</param>
+    internal void Offer(IReadOnlyList<string>? names)
     {
-        if (ReferenceEquals(scenes, _offered) || Field.IsDropDownOpen || Field.IsKeyboardFocusWithin)
+        if (ReferenceEquals(names, _offered) || Field.IsDropDownOpen || Field.IsKeyboardFocusWithin)
         {
             return;
         }
 
-        _offered = scenes;
-        Field.ItemsSource = scenes;
-        Field.Text = _scene; // a new list empties the field
+        _offered = names;
+        Field.ItemsSource = names;
+        Field.Text = _value; // a new list empties the field
         ShowNote();
     }
 
-    /// <summary>Says when OBS has no such scene.</summary>
+    /// <summary>Says when OBS has nothing of that name.</summary>
     private void ShowNote()
     {
         var missing = IsMissing;
-        NoteText.Text = missing ? "OBS has no scene of that name" : _scene.Trim().Length == 0 ? EmptyNote : "";
+        NoteText.Text = missing ? MissingNote : _value.Trim().Length == 0 ? EmptyNote : "";
         NoteText.Opacity = missing ? 1 : 0.7;
         if (missing)
         {
@@ -76,15 +87,15 @@ public partial class SceneField : UserControl
     /// <summary>Takes what is in the field.</summary>
     private void Take()
     {
-        var scene = Field.Text.Trim();
-        if (scene != _scene)
+        var name = Field.Text.Trim();
+        if (name != _value)
         {
-            Scene = scene;
+            Value = name;
             Edited?.Invoke(this, EventArgs.Empty);
         }
     }
 
-    /// <summary>Takes a scene that was picked from the list.</summary>
+    /// <summary>Takes a name that was picked from the list.</summary>
     /// <param name="sender">The field.</param>
     /// <param name="e">Not used.</param>
     private void Field_DropDownClosed(object sender, EventArgs e) => Take();

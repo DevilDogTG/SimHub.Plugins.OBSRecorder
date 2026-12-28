@@ -30,11 +30,13 @@ public enum LinkState
 /// <param name="Scenes">Every scene the settings name, to say which of them OBS lacks.</param>
 /// <param name="WatchOnly">Whether to only log what would be done, and send OBS no command.</param>
 /// <param name="Enabled">Whether the plugin is on; when not, it ends its own recording and leaves OBS alone.</param>
+/// <param name="Sounds">Every sound source the settings name, to say which of them OBS lacks.</param>
 public sealed record RecorderOptions(
     ObsEndpoint Endpoint,
-    SceneSet Scenes,
+    NameSet Scenes,
     bool WatchOnly,
-    bool Enabled = true);
+    bool Enabled = true,
+    NameSet? Sounds = null);
 
 /// <summary>
 /// A snapshot of the recorder, for the page and the SimHub properties.
@@ -53,6 +55,7 @@ public sealed record RecorderOptions(
 /// <param name="PauseStuck">Whether OBS's pause is stuck, so that it neither pauses nor resumes until it is restarted.</param>
 /// <param name="NotOwn">Whether something should be recorded while OBS has a recording open that the plugin did not start.</param>
 /// <param name="Scenes">The scenes OBS has, when last asked; <see langword="null"/> before that.</param>
+/// <param name="SoundSources">The sources with sound that OBS has, when last asked; <see langword="null"/> before that.</param>
 public sealed record RecorderStatus(
     LinkState Link,
     string? ObsVersion,
@@ -67,7 +70,8 @@ public sealed record RecorderStatus(
     int Differences,
     bool PauseStuck,
     bool NotOwn,
-    IReadOnlyList<string>? Scenes = null)
+    IReadOnlyList<string>? Scenes = null,
+    IReadOnlyList<string>? SoundSources = null)
 {
     /// <summary>What to say while <see cref="PauseStuck"/>.</summary>
     public const string PauseStuckText =

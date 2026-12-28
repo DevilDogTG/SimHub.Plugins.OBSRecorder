@@ -14,6 +14,13 @@ public static class Conditions
     public static ProfileCondition Otherwise(string? scene, string? recording = null) =>
         new ProfileCondition { Name = "Otherwise", Always = true }.Doing(recording, scene);
 
+    /// <summary>Adds a sound action.</summary>
+    public static ProfileCondition And(this ProfileCondition condition, string type, string source, string value)
+    {
+        condition.Actions.Add(new ConditionAction { Type = type, Target = source, Value = value });
+        return condition;
+    }
+
     private static ProfileCondition Doing(this ProfileCondition condition, string? recording, string? scene)
     {
         if (recording is not null)

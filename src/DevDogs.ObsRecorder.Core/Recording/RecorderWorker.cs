@@ -49,11 +49,13 @@ public sealed class RecorderWorker : IDisposable
     // Whether OBS has been this plugin's business: a game with a profile was seen, or its own recording was open. Never cleared.
     private volatile bool _engaged;
 
-    // Set by RefreshScenes on any thread, cleared by the worker.
-    private volatile bool _scenesDue;
+    // Set by RefreshNames on any thread, cleared by the worker.
+    private volatile bool _namesDue;
 
     // Only the worker's own task changes these; Own reads the first from any thread.
     private readonly HashSet<string> _missingScenes = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _missingSounds = new(StringComparer.Ordinal);
+    private readonly SoundKeeper _sound;
     private volatile OwnRecording? _own;
     private RecordingMode? _reported;
     private (RecordingMode Mode, DateTime Until)? _overdue;
@@ -76,19 +78,24 @@ public sealed class RecorderWorker : IDisposable
     /// <param name="remember">Keeps the plugin's own recording for the next run; called from any thread.</param>
     /// <param name="log">Where to write what happens.</param>
     /// <param name="timings">The waiting times; the usual ones when <see langword="null"/>.</param>
+    /// <param name="changedSounds">The sound settings the plugin had changed when SimHub last ran and has to put back, if any.</param>
+    /// <param name="rememberSounds">Keeps those for the next run; called from any thread.</param>
     public RecorderWorker(
         RecorderOptions options,
         OwnRecording? own,
         Action<OwnRecording?> remember,
         IRecorderLog log,
-        RecorderTimings? timings = null)
+        RecorderTimings? timings = null,
+        IReadOnlyList<ChangedSound>? changedSounds = null,
+        Action<IReadOnlyList<ChangedSound>>? rememberSounds = null)
     {
         _options = options;
         _own = own;
         _remember = remember;
         _log = log;
         _timings = timings ?? new RecorderTimings();
-        _drive = DriveState.Nothing with { Known = own is null };
+        _sound = new SoundKeeper(changedSounds ?? [], rememberSounds ?? (_ => { }), log);
+        _drive = DriveState.Nothing with { Known = own is null && _sound.Changed.Count == 0 };
         _wanted = WantedState.From(_drive, _scenes);
         _status = new RecorderStatus(LinkState.NotSetUp, null, null, null, _wanted, null, null, null, options.WatchOnly, 0, 0, false, false);
         _running = Task.Run(RunAsync);
@@ -99,6 +106,9 @@ public sealed class RecorderWorker : IDisposable
 
     /// <summary>Gets the open recording the plugin started, or <see langword="null"/>.</summary>
     public OwnRecording? Own => _own;
+
+    /// <summary>Gets the sound settings the plugin has changed and will put back.</summary>
+    public IReadOnlyList<ChangedSound> ChangedSounds => _sound.Changed;
 
     /// <summary>Gets how things stand.</summary>
     public RecorderStatus Status
@@ -143,11 +153,11 @@ public sealed class RecorderWorker : IDisposable
     }
 
     /// <summary>
-    /// Asks OBS for its scenes again, for a page that offers them.
+    /// Asks OBS for its scenes and sound sources again, for a page that offers them.
     /// </summary>
-    public void RefreshScenes()
+    public void RefreshNames()
     {
-        _scenesDue = true;
+        _namesDue = true;
         _wake.Set();
     }
 
@@ -221,7 +231,7 @@ public sealed class RecorderWorker : IDisposable
             unreached &= !options.Enabled;
             try
             {
-                if (!options.Enabled && (_own is null || options.WatchOnly || unreached))
+                if (!options.Enabled && ((_own is null && _sound.Changed.Count == 0) || options.WatchOnly || unreached))
                 {
                     await StayOffAsync(unreached).ConfigureAwait(false);
                     unreached = false;
@@ -290,7 +300,7 @@ public sealed class RecorderWorker : IDisposable
     /// <returns>A task that completes when it is on.</returns>
     private async Task StayOffAsync(bool unreached)
     {
-        const string mayRun = "The plugin was turned off while OBS was out of reach: its recording may still run there.";
+        const string mayRun = "The plugin was turned off while OBS was out of reach: its recording may still run there, and sound that it changed is not put back.";
         if (unreached)
         {
             _log.Warn(mayRun);
@@ -392,6 +402,7 @@ public sealed class RecorderWorker : IDisposable
 
         _ended = false;
         _overdue = null;
+        _sound.StartLink();
         connection.RecordingChanged += change =>
         {
             _changes.Enqueue(change);
@@ -400,7 +411,7 @@ public sealed class RecorderWorker : IDisposable
         _ = connection.Closed.ContinueWith(_ => _wake.Set(), TaskScheduler.Default);
 
         await GreetAsync(connection, options).ConfigureAwait(false);
-        _due = CurrentWanted().Wanted.Active || _own is not null;
+        _due = CurrentWanted().Wanted.Active || _own is not null || _sound.Changed.Count > 0;
         while (CurrentOptions().Version == optionsVersion)
         {
             _stop.Token.ThrowIfCancellationRequested();
@@ -412,6 +423,7 @@ public sealed class RecorderWorker : IDisposable
             TakeChanges(options.WatchOnly);
             if (!options.Enabled && _own is null)
             {
+                await BringSoundAsync(connection).ConfigureAwait(false);
                 return;
             }
 
@@ -419,28 +431,26 @@ public sealed class RecorderWorker : IDisposable
             if (_due || version != _settledVersion)
             {
                 _due = false;
-                if (LeavesObsAlone(wanted))
+                var leave = LeavesObsAlone(wanted); // until the wanted state changes
+                if (options.WatchOnly)
                 {
-                    // Until the wanted state changes.
-                }
-                else if (options.WatchOnly)
-                {
-                    await CompareAsync(connection, version).ConfigureAwait(false);
+                    await (leave ? Task.CompletedTask : CompareAsync(connection, version)).ConfigureAwait(false);
                 }
                 else
                 {
-                    await BringAboutAsync(connection).ConfigureAwait(false);
+                    await (leave ? Task.CompletedTask : BringAboutAsync(connection)).ConfigureAwait(false);
+                    await BringSoundAsync(connection).ConfigureAwait(false); // when the recording gave up, and what is left to put back
                 }
 
                 _settledVersion = version;
                 continue;
             }
 
-            if (_scenesDue)
+            if (_namesDue)
             {
-                var problem = MissingScenes();
-                await ReadScenesAsync(connection).ConfigureAwait(false);
-                SetStatus(s => s.Problem == problem ? s with { Problem = MissingScenes() } : s);
+                var problem = MissingNames();
+                await ReadNamesAsync(connection).ConfigureAwait(false);
+                SetStatus(s => s.Problem == problem ? s with { Problem = MissingNames() } : s);
             }
 
             await LookAsync(connection).ConfigureAwait(false);
@@ -463,7 +473,7 @@ public sealed class RecorderWorker : IDisposable
     private async Task GreetAsync(ObsConnection connection, RecorderOptions options)
     {
         var obsVersion = await connection.GetVersionAsync(_stop.Token).ConfigureAwait(false);
-        await ReadScenesAsync(connection).ConfigureAwait(false);
+        await ReadNamesAsync(connection).ConfigureAwait(false);
         var recording = await connection.GetRecordingAsync(_stop.Token).ConfigureAwait(false);
         if (_own is not null && (recording.Mode == RecordingMode.Off || !_own.CanBe(recording.Length, DateTime.UtcNow)))
         {
@@ -471,7 +481,7 @@ public sealed class RecorderWorker : IDisposable
         }
 
         _engaged |= _own is not null;
-        var problem = MissingScenes();
+        var problem = MissingNames();
         _lastLinkProblem = null;
         _log.Info($"Connected to OBS {obsVersion}{(options.WatchOnly ? ", watching only" : "")}{(_own is null ? "" : "; its recording is this plugin's")}.");
         if (problem is not null)
@@ -482,36 +492,74 @@ public sealed class RecorderWorker : IDisposable
         SetStatus(s => s with { Link = LinkState.Connected, ObsVersion = obsVersion, LinkProblem = null, LinkFailure = null, Problem = problem });
     }
 
-    /// <summary>Reads OBS's scenes and notes which of the settings' scenes it does not have.</summary>
+    /// <summary>
+    /// Reads OBS's scenes, and its sound sources when the settings name one or the page is open, and notes which of the settings'
+    /// names it does not have.
+    /// </summary>
     /// <param name="connection">The connection.</param>
     /// <returns>A task that completes when it is known.</returns>
-    private async Task ReadScenesAsync(ObsConnection connection)
+    private async Task ReadNamesAsync(ObsConnection connection)
     {
-        _scenesDue = false; // before asking: a call after this counts for the next time
+        var forPage = _namesDue;
+        _namesDue = false; // before asking: a call after this counts for the next time
+        var options = CurrentOptions().Options;
         var scenes = await connection.GetScenesAsync(_stop.Token).ConfigureAwait(false);
         _missingScenes.Clear();
-        _missingScenes.UnionWith(CurrentOptions().Options.Scenes.Except(scenes));
+        _missingScenes.UnionWith(options.Scenes.Except(scenes));
         SetStatus(s => s.Scenes?.SequenceEqual(scenes) == true ? s : s with { Scenes = scenes });
+
+        _missingSounds.Clear();
+        if (forPage || options.Sounds is { Count: > 0 })
+        {
+            var sources = await connection.GetSoundSourcesAsync(_stop.Token).ConfigureAwait(false);
+            _missingSounds.UnionWith((options.Sounds ?? new NameSet([])).Except(sources));
+            SetStatus(s => s.SoundSources?.SequenceEqual(sources) == true ? s : s with { SoundSources = sources });
+        }
     }
 
-    /// <summary>The problem to show for scenes OBS does not have.</summary>
+    /// <summary>The problem to show for scenes and sound sources OBS does not have.</summary>
     /// <returns>The text, or <see langword="null"/> when it has them all.</returns>
-    private string? MissingScenes() =>
-        _missingScenes.Count == 0 ? null : "OBS has no scene named " + string.Join(" or ", _missingScenes) + ".";
+    private string? MissingNames()
+    {
+        var all = new List<string>();
+        if (_missingScenes.Count > 0)
+        {
+            all.Add("OBS has no scene named " + string.Join(" or ", _missingScenes) + ".");
+        }
+
+        if (_missingSounds.Count > 0)
+        {
+            all.Add("OBS has no sound source named " + string.Join(" or ", _missingSounds) + ".");
+        }
+
+        return all.Count == 0 ? null : string.Join(" ", all);
+    }
+
+    /// <summary>Brings the sound to what is wanted. Nothing is changed while it is not known what the game does.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <returns>A task that completes when it is there.</returns>
+    private async Task BringSoundAsync(ObsConnection connection)
+    {
+        var (wanted, _) = CurrentWanted();
+        if (wanted.Known && await _sound.BringAboutAsync(connection, wanted.Sounds, _missingSounds, _stop.Token).ConfigureAwait(false) is { } problem)
+        {
+            Report(problem);
+        }
+    }
 
     /// <summary>Brings OBS to the wanted state, following it when it changes on the way.</summary>
     /// <param name="connection">The connection.</param>
     /// <returns>A task that completes when OBS is there, or refused.</returns>
     private async Task BringAboutAsync(ObsConnection connection)
     {
-        if (_missingScenes.Count > 0)
+        if (_missingScenes.Count + _missingSounds.Count > 0)
         {
-            await ReadScenesAsync(connection).ConfigureAwait(false); // it may have been added since
+            await ReadNamesAsync(connection).ConfigureAwait(false); // it may have been added since
         }
 
         if (_heldOffJob != CurrentJob())
         {
-            SetStatus(s => s with { Problem = MissingScenes() });
+            SetStatus(s => s with { Problem = MissingNames() });
         }
 
         var refusals = 0;
@@ -529,7 +577,12 @@ public sealed class RecorderWorker : IDisposable
             var step = RecordingPlan.Next(
                 wanted.Recording, recording.Mode, _own is not null, _heldOffJob == CurrentJob(), _pauseStuck, wanted.Known);
 
-            // The recording should show neither the paused nor the stopped scene: leave the recording first, then the scene.
+            // The recording should show neither the paused nor the stopped scene, and not have their sound: leave the recording first.
+            if (step is not (RecordingStep.Stop or RecordingStep.Pause))
+            {
+                await BringSoundAsync(connection).ConfigureAwait(false);
+            }
+
             if (wanted.Scene is { } next && scene != next && !_missingScenes.Contains(next) && step is not (RecordingStep.Stop or RecordingStep.Pause))
             {
                 await SwitchSceneAsync(connection, next).ConfigureAwait(false);
@@ -796,16 +849,36 @@ public sealed class RecorderWorker : IDisposable
         }
 
         var (scene, recording) = await LookAsync(connection).ConfigureAwait(false);
-        if ((wanted.Scene is null || scene == wanted.Scene) && recording.Mode == wanted.Recording)
+        var sounds = await OtherSoundsAsync(connection, wanted.Sounds).ConfigureAwait(false);
+        if ((wanted.Scene is null || scene == wanted.Scene) && recording.Mode == wanted.Recording && sounds.Count == 0)
         {
             _log.Info("Watch only: OBS is there.");
             SetStatus(s => s with { Matches = s.Matches + 1 });
         }
         else
         {
-            _log.Warn($"Watch only: OBS differs, it is {recording.Mode} on {scene}.");
+            _log.Warn($"Watch only: OBS differs, it is {string.Join(", ", sounds.Prepend($"{recording.Mode} on {scene}"))}.");
             SetStatus(s => s with { Differences = s.Differences + 1 });
         }
+    }
+
+    /// <summary>Watch only: the sound sources that are set otherwise than wanted.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="wanted">What is wanted.</param>
+    /// <returns>How they are set, in words.</returns>
+    private async Task<IReadOnlyList<string>> OtherSoundsAsync(ObsConnection connection, SoundSet wanted)
+    {
+        var others = new List<string>();
+        foreach (var setting in wanted.Where(w => !_missingSounds.Contains(w.Source)))
+        {
+            var now = await connection.GetSoundAsync(setting.Kind, setting.Source, _stop.Token).ConfigureAwait(false);
+            if (!setting.Is(now))
+            {
+                others.Add((setting with { Value = now }).ToString());
+            }
+        }
+
+        return others;
     }
 
     /// <summary>No recording is the plugin's own any more.</summary>

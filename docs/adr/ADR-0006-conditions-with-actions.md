@@ -28,7 +28,7 @@ OBS can do would have needed fields of its own.
 Option C.
 
 - **For each thing that is controlled, the uppermost active condition with an action for it decides.** Recording and scene are two such
-  things. A condition has at most one action for each.
+  things, and so are whether a sound source is muted and how loud it is, for each source by itself.
 - **Pause is the one exception:** it only counts while a condition below it wants to record, so a pause alone starts nothing.
 - **The last condition, *Otherwise*, is always active** and cannot be moved or deleted.
 - **What pauses ends 0.3 seconds late**, as the pause did before: menus and loading let a game run for an instant.
@@ -36,6 +36,13 @@ Option C.
   there before is not news.
 - **An action is saved as kind, target and value, all text.** A kind that a version does not know is kept, shown and does nothing, so
   going back to an older version loses nothing.
+- **Sound is put back; a scene is not.** When no active condition decides a sound source any more, it gets back what it had before the
+  plugin changed it. A scene always has a next one that is right, but a microphone that a pause muted has none, and nobody sees that it
+  is still muted. What to put back is saved, so it survives a SimHub that is closed in the pause; after 12 hours it is forgotten. What
+  the user has changed meanwhile is not touched.
+- **Sound is set when what is wanted for a source changes and on a new link**, not at each change of something else, so that a hand on
+  OBS's mixer wins until then. It changes with the scene: after a pause or a stop, before a start or a resume.
+- **Only OBS's sound sources.** OBS's protocol has nothing for Windows' output device.
 - **A profile for one car only is gone.** A condition can ask for the car.
 - **Profiles of the earlier test builds are converted when they are read**, in the order that counted before: pause, additional scenes,
   record, otherwise.

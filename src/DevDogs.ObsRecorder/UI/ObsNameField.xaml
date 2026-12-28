@@ -1,10 +1,11 @@
-<UserControl x:Class="DevDogs.ObsRecorder.UI.SceneField"
+<UserControl x:Class="DevDogs.ObsRecorder.UI.ObsNameField"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <!-- An OBS scene: OBS's own list while it is connected, and a text field for when it is not. -->
+  <!-- An OBS scene or sound source: OBS's own list while it is connected, and a text field for when it is not. -->
   <StackPanel Orientation="Horizontal">
     <ComboBox x:Name="Field" Width="200" IsEditable="True" IsTextSearchCaseSensitive="True" VerticalAlignment="Center"
               DropDownClosed="Field_DropDownClosed" LostKeyboardFocus="Field_LostKeyboardFocus" KeyDown="Field_KeyDown" />
+    <ContentPresenter x:Name="BesidePlace" VerticalAlignment="Center" />
     <TextBlock x:Name="NoteText" Margin="12,0,0,0" VerticalAlignment="Center" />
   </StackPanel>
 </UserControl>

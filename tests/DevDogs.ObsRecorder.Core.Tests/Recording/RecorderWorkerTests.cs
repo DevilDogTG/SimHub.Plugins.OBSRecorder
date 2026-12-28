@@ -389,7 +389,7 @@ public sealed class RecorderWorkerTests : IDisposable
         await UntilAsync(() => worker.Status.Link == LinkState.Connected);
         _obs.Scenes.Add("End");
 
-        worker.Configure(TruckGame.Options(_obs.Endpoint) with { Scenes = new SceneSet(["Drive", "Pause", "End"]) });
+        worker.Configure(TruckGame.Options(_obs.Endpoint) with { Scenes = new NameSet(["Drive", "Pause", "End"]) });
         worker.Observe(_noGame, TruckGame.Scenes(_noGame) with { Stopped = "End" });
 
         worker.Status.Wanted.Scene.Should().Be("End");
@@ -406,7 +406,7 @@ public sealed class RecorderWorkerTests : IDisposable
         await ObsIsAsync(RecordingMode.Recording, "Drive");
         _obs.Scenes.Add("Road");
 
-        worker.Configure(TruckGame.Options(_obs.Endpoint) with { Scenes = new SceneSet(["Road", "Pause", "Stop"]) });
+        worker.Configure(TruckGame.Options(_obs.Endpoint) with { Scenes = new NameSet(["Road", "Pause", "Stop"]) });
         worker.Observe(_onJob, TruckGame.Scenes(_onJob) with { Playing = "Road" });
 
         await ObsIsAsync(RecordingMode.Recording, "Road");
@@ -414,7 +414,7 @@ public sealed class RecorderWorkerTests : IDisposable
     }
 
     [Fact]
-    public async Task Observe_NoSceneSet_RecordsAndLeavesTheScene()
+    public async Task Observe_NoNameSet_RecordsAndLeavesTheScene()
     {
         _obs.Scene = "Mine";
         var worker = Start();
@@ -446,7 +446,7 @@ public sealed class RecorderWorkerTests : IDisposable
     }
 
     [Fact]
-    public async Task RefreshScenes_SceneAddedInObs_IsListedAndNoLongerMissing()
+    public async Task RefreshNames_SceneAddedInObs_IsListedAndNoLongerMissing()
     {
         _obs.Scenes.Remove("Drive");
         var worker = Start();
@@ -454,7 +454,7 @@ public sealed class RecorderWorkerTests : IDisposable
         worker.Status.Scenes.Should().BeEquivalentTo("Pause", "Stop");
         _obs.Scenes.Add("Drive");
 
-        worker.RefreshScenes();
+        worker.RefreshNames();
 
         await UntilAsync(() => worker.Status.Problem is null);
         worker.Status.Scenes.Should().BeEquivalentTo("Pause", "Stop", "Drive");

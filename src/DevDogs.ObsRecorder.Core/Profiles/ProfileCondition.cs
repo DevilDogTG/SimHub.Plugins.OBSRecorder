@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using DevDogs.ObsRecorder.Core.Recording;
 using Newtonsoft.Json;
 
 namespace DevDogs.ObsRecorder.Core.Profiles;
@@ -19,6 +21,18 @@ public static class ActionTypes
     /// <summary>One file runs for as long as this counts.</summary>
     public const string Record = "Record";
 
+    /// <summary>Whether a sound source is muted: <see cref="Mute"/> or <see cref="Unmute"/>; the target is its name.</summary>
+    public const string Sound = "Sound";
+
+    /// <summary>How loud a sound source is; the target is its name, the value a number in dB.</summary>
+    public const string Volume = "Volume";
+
+    /// <summary>The source is muted.</summary>
+    public const string Mute = "Mute";
+
+    /// <summary>The source is not muted.</summary>
+    public const string Unmute = "Unmute";
+
     /// <summary>The recording pauses, if a condition further down wants one.</summary>
     public const string Pause = "Pause";
 
@@ -26,7 +40,14 @@ public static class ActionTypes
     public const string DoNotRecord = "DoNotRecord";
 
     /// <summary>Gets the kinds of action that this version knows, in the order the page offers them.</summary>
-    public static IReadOnlyList<string> All { get; } = [Recording, Scene];
+    public static IReadOnlyList<string> All { get; } = [Recording, Scene, Sound, Volume];
+
+    /// <summary>
+    /// Whether a kind is about one of OBS's sound sources, so that a condition can have several of it.
+    /// </summary>
+    /// <param name="type">The kind.</param>
+    /// <returns><see langword="true"/> when it is.</returns>
+    public static bool HasSource(string type) => type is Sound or Volume;
 }
 
 /// <summary>
@@ -42,6 +63,30 @@ public sealed class ConditionAction
 
     /// <summary>Gets or sets what it says. Without a value it is not used, so a template can bring an example.</summary>
     public string Value { get; set; } = "";
+
+    /// <summary>
+    /// Whether it can do anything.
+    /// </summary>
+    /// <returns><see langword="true"/> when it says all that its kind needs.</returns>
+    public bool IsUsed() => Type is ActionTypes.Recording or ActionTypes.Scene ? Value.Trim().Length > 0 : ToSound() is not null;
+
+    /// <summary>
+    /// What it does to OBS's sound.
+    /// </summary>
+    /// <returns>The setting; <see langword="null"/> when it is about something else, or not all is entered.</returns>
+    public SoundSetting? ToSound()
+    {
+        var source = Target.Trim();
+        return (Type, Value.Trim()) switch
+        {
+            _ when source.Length == 0 => null,
+            (ActionTypes.Sound, ActionTypes.Mute) => new SoundSetting(SoundKind.Mute, source, 1),
+            (ActionTypes.Sound, ActionTypes.Unmute) => new SoundSetting(SoundKind.Mute, source, 0),
+            (ActionTypes.Volume, var text) when double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var volume)
+                && volume is >= SoundSetting.Silent and <= SoundSetting.Loudest => new SoundSetting(SoundKind.Volume, source, volume),
+            _ => null,
+        };
+    }
 }
 
 /// <summary>
@@ -71,7 +116,7 @@ public sealed class ProfileCondition
     /// <summary>Gets or sets a value indicating whether the page shows it in one line.</summary>
     public bool Folded { get; set; }
 
-    /// <summary>Gets or sets its actions, one of a kind.</summary>
+    /// <summary>Gets or sets its actions: one for the recording, one for the scene, and as many for sound sources as wanted.</summary>
     public List<ConditionAction> Actions { get; set; } = [];
 
     /// <summary>Gets a value indicating whether it pauses the recording.</summary>
@@ -79,7 +124,7 @@ public sealed class ProfileCondition
     public bool Pauses => Says(ActionTypes.Recording) == ActionTypes.Pause;
 
     /// <summary>
-    /// What its action of a kind says.
+    /// What its action for the recording or the scene says.
     /// </summary>
     /// <param name="type">The kind.</param>
     /// <returns>The value; <see langword="null"/> without such an action, or while nothing was chosen for it.</returns>
@@ -91,7 +136,7 @@ public sealed class ProfileCondition
     /// </summary>
     /// <returns><see langword="true"/> when it can become active and has an action with a value.</returns>
     public bool IsUsed() =>
-        (Always || !When.IsEmpty || StandsStill.Trim().Length > 0) && ActionTypes.All.Any(type => Says(type) is not null);
+        (Always || !When.IsEmpty || StandsStill.Trim().Length > 0) && Actions.Any(a => a.IsUsed());
 
     /// <summary>
     /// A copy that shares nothing with this one.

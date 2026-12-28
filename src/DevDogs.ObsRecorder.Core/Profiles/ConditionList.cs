@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using DevDogs.ObsRecorder.Core.Recording;
 
 namespace DevDogs.ObsRecorder.Core.Profiles;
 
@@ -105,6 +106,12 @@ public sealed class ConditionList
     }
 
     /// <summary>
+    /// How the sound should be: for each source what the first active condition with an action for it says.
+    /// </summary>
+    /// <returns>The settings.</returns>
+    public SoundSet Sounds() => new(SoundActions().Select(a => a.Setting));
+
+    /// <summary>
     /// Finds the first condition whose formula has no answer.
     /// </summary>
     /// <returns>Its name and why, or <see langword="null"/>.</returns>
@@ -122,17 +129,16 @@ public sealed class ConditionList
     {
         var scene = Decides(c => c.Condition.Says(ActionTypes.Scene) is not null);
         var recording = Decides(c => Recording(c) is { } says && (says != ActionTypes.Pause || Records));
+        var inEffect = new HashSet<ConditionAction?>(SoundActions().GroupBy(a => (a.Setting.Kind, a.Setting.Source)).Select(g => g.First().Action))
+        {
+            scene?.Actions.First(a => a.Type == ActionTypes.Scene && a.IsUsed()),
+            recording?.Actions.First(a => a.Type == ActionTypes.Recording && a.IsUsed()),
+        };
         return _all.Select(c => new ConditionReadout(
             c.Condition.Always ? new FormulaAnswer(true, null, null) : FormulaAnswer.Ask(c.Condition.When, formulas),
             c.State.Clock,
             IsActive(c),
-            c.Condition.Actions.Select(a =>
-                a.Value.Trim().Length > 0 && ReferenceEquals(c.Condition, a.Type switch
-                {
-                    ActionTypes.Scene => scene,
-                    ActionTypes.Recording => recording,
-                    _ => null,
-                })).ToList())).ToList();
+            c.Condition.Actions.Select(inEffect.Contains).ToList())).ToList();
     }
 
     /// <summary>Whether a condition is active. What pauses ends an instant later: menus and loading let the game run for a moment.</summary>
@@ -145,6 +151,15 @@ public sealed class ConditionList
     /// <param name="item">The condition and how it stands.</param>
     /// <returns>The value, or <see langword="null"/>.</returns>
     private static string? Recording((ProfileCondition Condition, ConditionState State) item) => item.Condition.Says(ActionTypes.Recording);
+
+    /// <summary>What the active conditions want for the sound, the most important first.</summary>
+    /// <returns>The actions and what they set.</returns>
+    private IEnumerable<(ConditionAction Action, SoundSetting Setting)> SoundActions() => _all
+        .Where(IsActive)
+        .SelectMany(c => c.Condition.Actions)
+        .Select(a => (Action: a, Setting: a.ToSound()))
+        .Where(a => a.Setting is not null)
+        .Select(a => (a.Action, a.Setting!)); // checked in the line above
 
     /// <summary>The first active condition of some.</summary>
     /// <param name="some">Which ones.</param>

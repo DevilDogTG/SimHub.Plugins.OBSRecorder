@@ -61,10 +61,10 @@ public partial class ProfilesPanel : UserControl
         ListProfiles(settings.Profiles.FirstOrDefault(p => p.Id == host()?.Profile?.Id) ?? settings.Profiles.FirstOrDefault());
     }
 
-    /// <summary>The page is shown: asks OBS for its scenes, and the formulas for their answers.</summary>
+    /// <summary>The page is shown: asks OBS for its scenes and sound sources, and the formulas for their answers.</summary>
     internal void Start()
     {
-        _host()?.Worker.RefreshScenes();
+        _host()?.Worker.RefreshNames();
         _host()?.Show(_profile?.Copy());
     }
 
@@ -87,7 +87,7 @@ public partial class ProfilesPanel : UserControl
         AutomaticButton.Visibility = host.IsPicked ? Visibility.Visible : Visibility.Collapsed;
         UseButton.IsEnabled = _profile is not null && !string.IsNullOrEmpty(game) && host.Profile?.Id != _profile.Id
             && (game != NoGame.Code || _profile.IsFor(game)); // else it would count for the next game only
-        _conditions.Refresh(host.Readout, host.Worker.Status.Scenes);
+        _conditions.Refresh(host.Readout, host.Worker.Status);
     }
 
     /// <summary>A small button with SimHub's look.</summary>

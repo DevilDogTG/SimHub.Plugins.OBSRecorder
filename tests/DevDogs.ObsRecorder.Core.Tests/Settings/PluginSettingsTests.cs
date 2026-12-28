@@ -25,13 +25,15 @@ public class PluginSettingsTests
     public void Json_SavedAndRead_IsTheSame()
     {
         var own = new OwnRecording(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc), TimeSpan.FromMinutes(5));
-        var saved = JsonConvert.SerializeObject(new PluginSettings { Host = "pc", WatchOnly = false, Own = own });
+        var sound = new ChangedSound(SoundKind.Volume, "Game", -6.5, -20, own.StartedAtUtc);
+        var saved = JsonConvert.SerializeObject(new PluginSettings { Host = "pc", WatchOnly = false, Own = own, ChangedSounds = [sound] });
 
         var read = JsonConvert.DeserializeObject<PluginSettings>(saved)!;
 
         read.Host.Should().Be("pc");
         read.WatchOnly.Should().BeFalse();
         read.Own.Should().Be(own);
+        read.ChangedSounds.Should().Equal(sound);
     }
 
     [Theory]

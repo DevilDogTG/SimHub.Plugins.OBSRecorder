@@ -51,7 +51,7 @@ public sealed class ProfileTracker
     /// Initializes a new instance of the <see cref="ProfileTracker"/> class.
     /// </summary>
     /// <param name="midRecording">
-    /// Whether SimHub was closed during a recording of the plugin's. It then counts as wanted until the game says otherwise:
+    /// Whether SimHub was closed during a recording of the plugin's, or while sound was changed by it. A recording then counts as wanted until the game says otherwise:
     /// SimHub takes some seconds to find a game, and hears nothing from one that is paused.
     /// </param>
     public ProfileTracker(bool midRecording = false) => _known = !midRecording;
@@ -61,6 +61,9 @@ public sealed class ProfileTracker
 
     /// <summary>Gets the scene while a game with a profile runs; <see langword="null"/> leaves OBS's as it is.</summary>
     public string? Scene { get; private set; }
+
+    /// <summary>Gets how the sound should be while a game with a profile runs.</summary>
+    public SoundSet Sounds { get; private set; } = SoundSet.None;
 
     /// <summary>Gets a value indicating whether SimHub has had time to find a game that runs.</summary>
     public bool HadTimeToFindGame { get; private set; }
@@ -106,6 +109,7 @@ public sealed class ProfileTracker
         HadTimeToFindGame = !Within(_firstAt, GameFoundBy, now);
         _known = _known || (gameOn ? RecordIsSaid(now) : _gameSeenAt is not null || HadTimeToFindGame);
         Scene = _conditions.Scene(_known);
+        Sounds = _conditions.Sounds();
         Problem = gameOn && _conditions.FindProblem() is { } problem ? $"Profile {Profile?.Name}, {problem}" : null;
         return new DriveState(gameOn, _known ? _toRecord : gameOn, _conditions.IsPaused, senderRuns, _known);
     }

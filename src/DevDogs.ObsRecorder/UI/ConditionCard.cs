@@ -9,6 +9,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using DevDogs.ObsRecorder.Core.Profiles;
+using DevDogs.ObsRecorder.Core.Recording;
 using SimHub.Plugins.Styles;
 
 namespace DevDogs.ObsRecorder.UI;
@@ -25,9 +26,15 @@ internal sealed class ConditionCard : Border
         (ActionTypes.DoNotRecord, "Do not record"),
     ];
 
+    private static readonly IReadOnlyList<(string Value, string Text)> SoundChoices =
+    [
+        (ActionTypes.Mute, "Mute"),
+        (ActionTypes.Unmute, "Unmute"),
+    ];
+
     private readonly ConditionsPanel _list;
     private readonly ProfileCondition _condition;
-    private readonly List<(ConditionAction Action, Ellipse Dot, SceneField? Scene)> _actions = [];
+    private readonly List<(ConditionAction Action, Ellipse Dot, ObsNameField? Name)> _actions = [];
     private readonly Ellipse _dot = Dot();
     private readonly TextBlock _status = new() { Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel _statusPlace = new() { Orientation = Orientation.Horizontal, Width = 82, Margin = new Thickness(12, 0, 0, 0), Background = Brushes.Transparent };
@@ -73,8 +80,8 @@ internal sealed class ConditionCard : Border
     /// Shows how it stands.
     /// </summary>
     /// <param name="readout">How; <see langword="null"/> while it is not known.</param>
-    /// <param name="scenes">OBS's scenes; <see langword="null"/> while it is away.</param>
-    public void Refresh(ConditionReadout? readout, IReadOnlyList<string>? scenes)
+    /// <param name="obs">What OBS has; <see langword="null"/> before anything is known.</param>
+    public void Refresh(ConditionReadout? readout, RecorderStatus? obs)
     {
         var isEmpty = !_condition.Always && _condition.When.IsEmpty && _condition.StandsStill.Length == 0;
         var problem = _condition.When.IsEmpty ? null : readout?.Answer.Problem;
@@ -85,16 +92,19 @@ internal sealed class ConditionCard : Border
         _clockNow.Text = readout is null || _condition.StandsStill.Length == 0 ? "" : $"Now: {readout.Clock ?? "no value"}";
         for (var i = 0; i < _actions.Count; i++)
         {
-            var (action, dot, scene) = _actions[i];
-            scene?.Offer(scenes);
+            var (action, dot, name) = _actions[i];
+            name?.Offer(action.Type == ActionTypes.Scene ? obs?.Scenes : obs?.SoundSources);
             var isKnown = ActionTypes.All.Contains(action.Type);
             var isInEffect = readout?.InEffect.Count == _actions.Count && readout.InEffect[i];
-            Light(dot, scene?.IsMissing == true || !isKnown, isInEffect, !isKnown ? "This version of the plugin does not know this action"
-                : scene?.IsMissing == true ? "OBS has no scene of that name"
-                : action.Value.Length == 0 ? "Not used: nothing chosen yet"
+            Light(dot, name?.IsMissing == true || !isKnown, isInEffect, !isKnown ? "This version of the plugin does not know this action"
+                : name?.IsMissing == true ? name.MissingNote
+                : !action.IsUsed() ? "Not used: not all is chosen yet"
                 : isInEffect ? "In effect" : "Not in effect");
         }
     }
+
+    /// <summary>Gets what stands before the decimals where the user lives.</summary>
+    private static string Decimals => CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator;
 
     /// <summary>A dot that says how something stands.</summary>
     /// <returns>The dot.</returns>
@@ -306,9 +316,11 @@ internal sealed class ConditionCard : Border
     /// <returns>The buttons.</returns>
     private StackPanel Buttons(int number, bool canGoDown)
     {
-        var free = ActionTypes.All.FirstOrDefault(type => _condition.Actions.All(a => a.Type != type));
-        var add = ProfilesPanel.SmallButton("+ Action", "Add an action", () => _list.Rebuild(() => _condition.With(free!, ""))); // not shown without a free one
-        add.Visibility = free is null || _condition.Folded ? Visibility.Hidden : Visibility.Visible;
+        var add = ProfilesPanel.SmallButton(
+            "+ Action",
+            "Add an action",
+            () => _list.Rebuild(() => _condition.Actions.Add(new ConditionAction { Type = ActionTypes.All.First(IsFree) })));
+        add.Visibility = _condition.Folded ? Visibility.Hidden : Visibility.Visible;
         var up = ProfilesPanel.SmallButton("\u2191", "More important", () => _list.Move(_condition, -1));
         var down = ProfilesPanel.SmallButton("\u2193", "Less important", () => _list.Move(_condition, 1));
         up.IsEnabled = number > 1;
@@ -322,6 +334,11 @@ internal sealed class ConditionCard : Border
         buttons.Children.Add(delete);
         return buttons;
     }
+
+    /// <summary>Whether the condition can have one more action of a kind.</summary>
+    /// <param name="type">The kind.</param>
+    /// <returns><see langword="true"/> when it can.</returns>
+    private bool IsFree(string type) => ActionTypes.HasSource(type) || _condition.Actions.All(a => a.Type != type);
 
     /// <summary>The button that deletes the condition at the second click: there is no way back.</summary>
     /// <returns>The button.</returns>
@@ -375,10 +392,10 @@ internal sealed class ConditionCard : Border
         var dot = Dot();
         dot.HorizontalAlignment = HorizontalAlignment.Left;
         Place(line, 0, dot);
-        SceneField? scene = null;
+        ObsNameField? name = null;
         if (ActionTypes.All.Contains(action.Type))
         {
-            var kinds = ActionTypes.All.Where(type => type == action.Type || _condition.Actions.All(a => a.Type != type)).Select(type => (type, type)).ToList();
+            var kinds = ActionTypes.All.Where(type => type == action.Type || IsFree(type)).Select(type => (type, type)).ToList();
             Place(line, 1, Choice(
                 kinds,
                 action.Type,
@@ -392,9 +409,9 @@ internal sealed class ConditionCard : Border
 
         if (action.Type == ActionTypes.Scene)
         {
-            scene = new SceneField { EmptyNote = "Empty: not used", Scene = action.Value };
-            scene.Edited += (_, _) => _list.Change(() => action.Value = scene.Scene);
-            Place(line, 2, scene);
+            name = new ObsNameField { EmptyNote = "Empty: not used", Value = action.Value };
+            name.Edited += (_, _) => _list.Change(() => action.Value = name.Value);
+            Place(line, 2, name);
         }
         else if (action.Type == ActionTypes.Recording)
         {
@@ -404,14 +421,61 @@ internal sealed class ConditionCard : Border
                 200,
                 value => _list.Rebuild(() => action.Value = value))); // a pause has a line more
         }
+        else if (ActionTypes.HasSource(action.Type))
+        {
+            name = new ObsNameField
+            {
+                EmptyNote = "Choose a sound source of OBS",
+                MissingNote = "OBS has no sound source of that name",
+                Value = action.Target,
+                Beside = action.Type == ActionTypes.Sound ? MuteChoice(action) : VolumeField(action),
+            };
+            name.Edited += (_, _) => _list.Change(() => action.Target = name.Value);
+            Place(line, 2, name);
+        }
         else
         {
             Place(line, 2, Note($"{action.Target} {action.Value}".Trim()));
         }
 
         Place(line, 3, ProfilesPanel.TakeOutButton("Take this action out", () => _list.Rebuild(() => _condition.Actions.Remove(action))));
-        _actions.Add((action, dot, scene));
+        _actions.Add((action, dot, name));
         return new Grid { Children = { new Border { BorderBrush = PageTable.Line, BorderThickness = new Thickness(0, 1, 0, 0) }, line } };
+    }
+
+    /// <summary>The list for whether a sound source is muted.</summary>
+    /// <param name="action">The action.</param>
+    /// <returns>The list.</returns>
+    private ComboBox MuteChoice(ConditionAction action)
+    {
+        var box = Choice(SoundChoices, action.Value, 100, value => _list.Change(() => action.Value = value));
+        box.Margin = new Thickness(8, 0, 0, 0);
+        return box;
+    }
+
+    /// <summary>The field for how loud a sound source is. What OBS would not take is not taken.</summary>
+    /// <param name="action">The action.</param>
+    /// <returns>The field.</returns>
+    private StackPanel VolumeField(ConditionAction action)
+    {
+        var place = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(8, 0, 0, 0),
+            ToolTip = "As in OBS's mixer: 0 dB is as loud as the source is, -20 dB is quiet, -100 dB is silent. The loudest is 26 dB.",
+        };
+        place.Children.Add(Text(action.Value.Replace(".", Decimals), 60, text =>
+        {
+            var value = text.Replace(',', '.');
+            if (value != action.Value && (value.Length == 0 || new ConditionAction { Type = action.Type, Target = "any", Value = value }.IsUsed()))
+            {
+                _list.Change(() => action.Value = value);
+            }
+
+            return action.Value.Replace(".", Decimals);
+        }));
+        place.Children.Add(new TextBlock { Text = "dB", Opacity = 0.7, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        return place;
     }
 
     /// <summary>What it does, for the folded line.</summary>
@@ -420,7 +484,9 @@ internal sealed class ConditionCard : Border
     {
         var says = _condition.Actions
             .Where(a => a.Value.Length > 0)
-            .Select(a => a.Type == ActionTypes.Recording ? RecordingChoices.FirstOrDefault(c => c.Value == a.Value).Text ?? a.Value : a.Value)
+            .Select(a => a.Type == ActionTypes.Recording
+                ? RecordingChoices.FirstOrDefault(c => c.Value == a.Value).Text ?? a.Value
+                : a.ToSound()?.ToString() ?? $"{a.Target} {a.Value}".Trim())
             .ToList();
         return says.Count == 0 ? "nothing yet" : string.Join(", ", says);
     }

@@ -1,7 +1,9 @@
+using System.Linq;
+
 namespace DevDogs.ObsRecorder.Core.Recording;
 
 /// <summary>
-/// The names of the OBS scenes to show right now; <see langword="null"/> leaves OBS's scene as it is.
+/// The names of the OBS scenes to show right now, and how the sound should be; <see langword="null"/> leaves OBS's scene as it is.
 /// </summary>
 /// <param name="Playing">Shown while a game with a profile runs, as its conditions say.</param>
 /// <param name="Stopped">Shown when there is nothing to record.</param>
@@ -9,6 +11,9 @@ public sealed record SceneNames(string? Playing, string? Stopped)
 {
     /// <summary>Gets the names while nothing is known yet.</summary>
     public static SceneNames None { get; } = new(null, null);
+
+    /// <summary>Gets how the sound should be while a game with a profile runs.</summary>
+    public SoundSet Sounds { get; init; } = SoundSet.None;
 }
 
 /// <summary>
@@ -46,6 +51,9 @@ public sealed record WantedState(
     RecordingMode Recording,
     bool Known = true)
 {
+    /// <summary>Gets how the sound should be. What is not in it is as it was before the plugin changed it.</summary>
+    public SoundSet Sounds { get; init; } = SoundSet.None;
+
     /// <summary>
     /// Works out what OBS should do.
     /// </summary>
@@ -60,12 +68,13 @@ public sealed record WantedState(
         }
 
         var recording = !state.OnJob ? RecordingMode.Off : state.Paused ? RecordingMode.Paused : RecordingMode.Recording;
-        return new WantedState(true, scenes.Playing, recording, state.Known);
+        return new WantedState(true, scenes.Playing, recording, state.Known) { Sounds = scenes.Sounds };
     }
 
     /// <summary>
     /// The state in words, for the page, the log and the <c>Wanted</c> property.
     /// </summary>
     /// <returns>For example <c>Recording on TS-GamePlay</c>.</returns>
-    public override string ToString() => Scene is null ? Recording.ToString() : $"{Recording} on {Scene}";
+    public override string ToString() =>
+        string.Join(", ", Sounds.Select(s => s.ToString()).Prepend(Scene is null ? Recording.ToString() : $"{Recording} on {Scene}"));
 }

@@ -49,8 +49,8 @@ public partial class SettingsControl : UserControl
         InitializeComponent();
         InitializeUpdates();
         FillConnection();
-        StoppedSceneBox.Scene = settings.StoppedScene;
-        StoppedSceneBox.Edited += (_, _) => _change(() => _settings.StoppedScene = StoppedSceneBox.Scene);
+        StoppedSceneBox.Value = settings.StoppedScene;
+        StoppedSceneBox.Edited += (_, _) => _change(() => _settings.StoppedScene = StoppedSceneBox.Value);
         Profiles.Attach(settings, change, host);
         AddButtonEditors();
         Header.IsOn = settings.Enabled;

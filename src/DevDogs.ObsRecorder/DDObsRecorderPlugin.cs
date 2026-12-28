@@ -96,12 +96,13 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
         var host = _sharedHost.Acquire(() =>
         {
             reused = false;
-            return new RecorderHost(settings, Settings.Own, Remember, new ProfilePicks(Settings.Picks, Remember), new PluginLog(), IsRunning);
+            return new RecorderHost(settings, Settings.Own, Remember, new ProfilePicks(Settings.Picks, Remember), new PluginLog(), IsRunning, null, Settings.ChangedSounds, Remember);
         });
         lock (_saving)
         {
             _current = this;
             Settings.Own = host.Worker.Own ?? (reused ? null : Settings.Own);
+            Settings.ChangedSounds = [.. host.Worker.ChangedSounds];
         }
 
         host.Configure(settings);
@@ -230,6 +231,20 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
             if (_current is { } plugin)
             {
                 plugin.Settings.Picks = [.. picks];
+                plugin.SaveCommonSettings(SettingsKey, plugin.Settings);
+            }
+        }
+    }
+
+    /// <summary>Keeps the sound settings that have to be put back, over a SimHub restart. Called from any thread.</summary>
+    /// <param name="sounds">The settings.</param>
+    private static void Remember(IReadOnlyList<ChangedSound> sounds)
+    {
+        lock (_saving)
+        {
+            if (_current is { } plugin)
+            {
+                plugin.Settings.ChangedSounds = [.. sounds];
                 plugin.SaveCommonSettings(SettingsKey, plugin.Settings);
             }
         }
