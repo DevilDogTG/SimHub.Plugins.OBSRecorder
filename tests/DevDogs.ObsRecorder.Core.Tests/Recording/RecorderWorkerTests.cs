@@ -7,14 +7,13 @@ using AwesomeAssertions;
 using DevDogs.ObsRecorder.Core.Obs;
 using DevDogs.ObsRecorder.Core.Recording;
 using DevDogs.ObsRecorder.Core.Tests.Obs;
+using DevDogs.ObsRecorder.Core.Tests.Release100;
 using Xunit;
 
 namespace DevDogs.ObsRecorder.Core.Tests.Recording;
 
 public sealed class RecorderWorkerTests : IDisposable
 {
-    private static readonly SceneNames _scenes = new("Drive", "Pause", "Stop");
-
     private static readonly RecorderTimings _quick = new()
     {
         Request = TimeSpan.FromMilliseconds(400),
@@ -48,7 +47,7 @@ public sealed class RecorderWorkerTests : IDisposable
     private RecorderWorker Start(bool watchOnly = false, RecorderTimings? timings = null)
     {
         _worker = new RecorderWorker(
-            new RecorderOptions(_obs.Endpoint, _scenes, watchOnly), _kept, own => _kept = own, _log, timings ?? _quick);
+            TruckGame.Options(_obs.Endpoint, watchOnly), _kept, own => _kept = own, _log, timings ?? _quick);
         return _worker;
     }
 
@@ -334,7 +333,7 @@ public sealed class RecorderWorkerTests : IDisposable
     public async Task Start_WrongPassword_SaysSoAndNeverLogsIt()
     {
         _worker = new RecorderWorker(
-            new RecorderOptions(_obs.Endpoint with { Password = "hunter2" }, _scenes, false), null, _ => { }, _log, _quick);
+            TruckGame.Options(_obs.Endpoint with { Password = "hunter2" }), null, _ => { }, _log, _quick);
 
         await UntilAsync(() => _worker.Status.LinkProblem == "OBS did not accept the password.");
 
@@ -347,7 +346,7 @@ public sealed class RecorderWorkerTests : IDisposable
     {
         _obs.Dispose();
         var slow = _quick with { FirstReconnect = TimeSpan.FromMinutes(1), LongestReconnect = TimeSpan.FromMinutes(1) };
-        _worker = new RecorderWorker(new RecorderOptions(_obs.Endpoint, _scenes, false), null, _ => { }, _log, slow);
+        _worker = new RecorderWorker(TruckGame.Options(_obs.Endpoint), null, _ => { }, _log, slow);
         await UntilAsync(() => _worker.Status.LinkFailure == ObsFailure.Unreachable);
         _obs = new FakeObs(_obs.Port);
 
@@ -374,10 +373,10 @@ public sealed class RecorderWorkerTests : IDisposable
     public async Task Configure_RightPasswordEntered_ConnectsAtOnce()
     {
         _worker = new RecorderWorker(
-            new RecorderOptions(new ObsEndpoint("", 4455, ""), _scenes, false), null, _ => { }, _log, _quick);
+            TruckGame.Options(new ObsEndpoint("", 4455, "")), null, _ => { }, _log, _quick);
         _worker.Status.Link.Should().Be(LinkState.NotSetUp);
 
-        _worker.Configure(new RecorderOptions(_obs.Endpoint, _scenes, false));
+        _worker.Configure(TruckGame.Options(_obs.Endpoint));
 
         await UntilAsync(() => _worker.Status.Link == LinkState.Connected);
         _worker.Status.ObsVersion.Should().Be("32.0.1");
@@ -390,7 +389,8 @@ public sealed class RecorderWorkerTests : IDisposable
         await UntilAsync(() => worker.Status.Link == LinkState.Connected);
         _obs.Scenes.Add("End");
 
-        worker.Configure(new RecorderOptions(_obs.Endpoint, _scenes with { Stopped = "End" }, false));
+        worker.Configure(TruckGame.Options(_obs.Endpoint) with { Scenes = new SceneSet(["Drive", "Pause", "End"]) });
+        worker.Observe(_noGame, TruckGame.Scenes with { Stopped = "End" });
 
         worker.Status.Wanted.Scene.Should().Be("End");
         await UntilAsync(() => _obs.Connections == 2);
@@ -406,10 +406,59 @@ public sealed class RecorderWorkerTests : IDisposable
         await ObsIsAsync(RecordingMode.Recording, "Drive");
         _obs.Scenes.Add("Road");
 
-        worker.Configure(new RecorderOptions(_obs.Endpoint, _scenes with { Driving = "Road" }, false));
+        worker.Configure(TruckGame.Options(_obs.Endpoint) with { Scenes = new SceneSet(["Road", "Pause", "Stop"]) });
+        worker.Observe(_onJob, TruckGame.Scenes with { Driving = "Road" });
 
         await ObsIsAsync(RecordingMode.Recording, "Road");
         _obs.Recordings.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Observe_NoSceneSet_RecordsAndLeavesTheScene()
+    {
+        _obs.Scene = "Mine";
+        var worker = Start();
+
+        worker.Observe(_onJob, SceneNames.None);
+        await ObsIsAsync(RecordingMode.Recording, "Mine");
+        worker.Observe(_jobPaused, SceneNames.None);
+        await ObsIsAsync(RecordingMode.Paused, "Mine");
+        worker.Observe(_noGame, SceneNames.None);
+        await ObsIsAsync(RecordingMode.Off, "Mine");
+
+        _obs.Commands.Should().Be("Start, Pause, Stop");
+        worker.Status.Wanted.ToString().Should().Be("Off");
+    }
+
+    [Fact]
+    public async Task Observe_OtherSceneInAJob_SwitchesInTheSameRecordingAndLink()
+    {
+        _obs.Scenes.Add("Track");
+        var worker = Start();
+        worker.Observe(_onJob);
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+
+        worker.Observe(_onJob, TruckGame.Scenes with { Driving = "Track" });
+        await ObsIsAsync(RecordingMode.Recording, "Track");
+
+        _obs.Commands.Should().Be("Drive, Start, Track");
+        (_obs.Recordings, _obs.Connections).Should().Be((1, 1));
+    }
+
+    [Fact]
+    public async Task RefreshScenes_SceneAddedInObs_IsListedAndNoLongerMissing()
+    {
+        _obs.Scenes.Remove("Drive");
+        var worker = Start();
+        await UntilAsync(() => worker.Status.Problem == "OBS has no scene named Drive.");
+        worker.Status.Scenes.Should().BeEquivalentTo("Pause", "Stop");
+        _obs.Scenes.Add("Drive");
+
+        worker.RefreshScenes();
+
+        await UntilAsync(() => worker.Status.Problem is null);
+        worker.Status.Scenes.Should().BeEquivalentTo("Pause", "Stop", "Drive");
+        _obs.Commands.Should().BeEmpty();
     }
 
     [Fact]
@@ -419,7 +468,7 @@ public sealed class RecorderWorkerTests : IDisposable
         worker.Observe(_onJob);
         await UntilAsync(() => worker.Status.Differences == 1);
 
-        worker.Configure(new RecorderOptions(_obs.Endpoint, _scenes, false));
+        worker.Configure(TruckGame.Options(_obs.Endpoint));
 
         await ObsIsAsync(RecordingMode.Recording, "Drive");
         worker.Status.WatchOnly.Should().BeFalse();
@@ -596,7 +645,7 @@ public sealed class RecorderWorkerTests : IDisposable
         await UntilAsync(() => worker.Status.Recording == RecordingMode.Recording);
         await Task.Delay(300, TestContext.Current.CancellationToken);
 
-        worker.Status.Trouble.Should().Be("The recording was stopped in OBS. It starts again with the next job.");
+        worker.Status.Trouble.Should().Be("The recording was stopped in OBS. The next one starts as usual.");
     }
 
     /// <summary>Records a job and ends it, with an OBS that still finishes the file for a while after it reported the stop.</summary>

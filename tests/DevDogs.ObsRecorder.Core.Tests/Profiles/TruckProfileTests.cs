@@ -1,14 +1,21 @@
 using System;
 using AwesomeAssertions;
+using DevDogs.ObsRecorder.Core.Profiles;
 using DevDogs.ObsRecorder.Core.Recording;
+using DevDogs.ObsRecorder.Core.Tests.Release100;
 using Xunit;
 
-namespace DevDogs.ObsRecorder.Core.Tests.Recording;
+namespace DevDogs.ObsRecorder.Core.Tests.Profiles;
 
-public class DriveTrackerTests
+/// <summary>
+/// The tests of 1.0.0's tracker, asked of the trucks profile.
+/// </summary>
+public class TruckProfileTests
 {
     private static readonly DateTime _start = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
-    private DriveTracker _tracker = new();
+    private readonly RecordingProfile[] _profiles = [TruckGame.Profile()];
+    private readonly FakeFormulas _formulas = new();
+    private ProfileTracker _tracker = new();
 
     private DriveState At(
         double seconds,
@@ -17,8 +24,16 @@ public class DriveTrackerTests
         bool paused = false,
         bool? job = true,
         double? clock = null,
-        bool? sender = null) =>
-        _tracker.Update(new DriveReading(game, process, paused, job, clock, sender), _start.AddSeconds(seconds));
+        bool? sender = null)
+    {
+        foreach (var value in TruckGame.Values(paused, job, clock))
+        {
+            _formulas.Values[value.Key] = value.Value;
+        }
+
+        var profile = ProfileChooser.Choose(_profiles, game, null, null);
+        return _tracker.Update(new GameLook(game, process), profile, _formulas, sender ?? true, _start.AddSeconds(seconds));
+    }
 
     /// <summary>Drives for 0.6 seconds, long enough to count as driving; the clock then shows 1100.</summary>
     /// <param name="from">When it begins, in seconds.</param>
@@ -65,9 +80,9 @@ public class DriveTrackerTests
         At(0);
 
         At(9, job: null).OnJob.Should().BeTrue();
-        _tracker.JobKnown.Should().BeTrue();
+        _tracker.Problem.Should().BeNull();
         At(11, job: null).OnJob.Should().BeFalse();
-        _tracker.JobKnown.Should().BeFalse();
+        _tracker.Problem.Should().NotBeNull();
     }
 
     [Fact]
@@ -167,7 +182,7 @@ public class DriveTrackerTests
     [Fact]
     public void Update_MidJob_NoGameIsBelievedAfterHalfAMinute()
     {
-        _tracker = new DriveTracker(midJob: true);
+        _tracker = new ProfileTracker(midRecording: true);
 
         At(0, process: false, job: false).Known.Should().BeFalse();
         At(30, process: false, job: false).Known.Should().BeFalse();
@@ -177,7 +192,7 @@ public class DriveTrackerTests
     [Fact]
     public void Update_MidJobAndTheGameIsPaused_TheJobIsAssumedForAsLongAsItTakes()
     {
-        _tracker = new DriveTracker(midJob: true);
+        _tracker = new ProfileTracker(midRecording: true);
         At(0, process: false, job: false);
 
         At(5, paused: true, job: false).Should().Be(new DriveState(true, true, true, true, Known: false));
@@ -187,7 +202,7 @@ public class DriveTrackerTests
     [Fact]
     public void Update_MidJobAndTheJobIsOn_IsKnownAtOnce()
     {
-        _tracker = new DriveTracker(midJob: true);
+        _tracker = new ProfileTracker(midRecording: true);
         At(5, paused: true, job: false);
 
         At(6, paused: true).Should().Be(new DriveState(true, true, true, true));
@@ -196,7 +211,7 @@ public class DriveTrackerTests
     [Fact]
     public void Update_MidJobAndTheJobIsOver_IsKnownOnceTheGameHasGoneOnForTwoSeconds()
     {
-        _tracker = new DriveTracker(midJob: true);
+        _tracker = new ProfileTracker(midRecording: true);
         At(5, paused: true, job: false, clock: 500);
 
         At(6, job: false, clock: 600).Should().Be(new DriveState(true, true, true, true, Known: false));
@@ -207,7 +222,7 @@ public class DriveTrackerTests
     [Fact]
     public void Update_MidJobAndTheGameCloses_IsKnownThen()
     {
-        _tracker = new DriveTracker(midJob: true);
+        _tracker = new ProfileTracker(midRecording: true);
         At(5, paused: true, job: false);
 
         At(8, process: false, job: false).Known.Should().BeFalse();

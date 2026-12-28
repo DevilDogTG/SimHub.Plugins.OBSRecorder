@@ -4,13 +4,13 @@ using AwesomeAssertions;
 using DevDogs.ObsRecorder.Core.Hosting;
 using DevDogs.ObsRecorder.Core.Obs;
 using DevDogs.ObsRecorder.Core.Recording;
+using DevDogs.ObsRecorder.Core.Tests.Release100;
 using Xunit;
 
 namespace DevDogs.ObsRecorder.Core.Tests.Hosting;
 
 public sealed class RecorderHostTests : IDisposable
 {
-    private static readonly RecorderOptions _options = new(new ObsEndpoint("", 4455, ""), new SceneNames("Drive", "Pause", "Stop"), false);
     private static readonly DateTime _start = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
     private volatile bool _senderRuns;
     private RecorderHost? _host;
@@ -19,7 +19,7 @@ public sealed class RecorderHostTests : IDisposable
 
     private RecorderHost Make(string? process, Func<string, bool>? isRunning = null)
     {
-        _host = new RecorderHost(_options, process, null, _ => { }, new Quiet(), isRunning ?? (_ => _senderRuns), TimeSpan.FromMilliseconds(10));
+        _host = new RecorderHost(TruckGame.Settings(new ObsEndpoint("", 4455, ""), process), null, _ => { }, TruckGame.NoPicks(), new Quiet(), isRunning ?? (_ => _senderRuns), TimeSpan.FromMilliseconds(10));
         return _host;
     }
 
@@ -63,7 +63,8 @@ public sealed class RecorderHostTests : IDisposable
 
         Drive(host, null).Recording.Should().Be(RecordingMode.Off);
 
-        host.JobUnknown.Should().BeTrue();
+        host.FormulaProblem.Should().Be(
+            "Profile Trucks, Record when: SimHub has no value for DDTruckPlugin.Job.InProgress. Is the plugin or game that provides it running?");
     }
 
     [Fact]

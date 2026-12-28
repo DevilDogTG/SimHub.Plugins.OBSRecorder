@@ -1,4 +1,8 @@
+using System.Collections.Generic;
+using System.Linq;
+using DevDogs.ObsRecorder.Core.Hosting;
 using DevDogs.ObsRecorder.Core.Obs;
+using DevDogs.ObsRecorder.Core.Profiles;
 using DevDogs.ObsRecorder.Core.Recording;
 using DevDogs.ObsRecorder.Core.Updates;
 
@@ -9,6 +13,22 @@ namespace DevDogs.ObsRecorder.Core.Settings;
 /// </summary>
 public sealed class PluginSettings
 {
+    /// <summary>The form of the settings since profiles.</summary>
+    private const int WithProfiles = 1;
+
+    // IMPORTANT: no initializer. A file of 1.0.0 lacks this, and 0 is how it is known (PluginSettingsTests).
+    /// <summary>Gets or sets the form these settings were last brought to.</summary>
+    public int Form { get; set; }
+
+    /// <summary>Gets or sets the profiles; of several for one game, the first counts.</summary>
+    public List<RecordingProfile> Profiles { get; set; } = [];
+
+    /// <summary>Gets or sets the highest profile number given so far: a deleted profile's button must not pick another one.</summary>
+    public int LastProfileNumber { get; set; }
+
+    /// <summary>Gets or sets the profiles that were picked, by game.</summary>
+    public List<ProfilePick> Picks { get; set; } = [];
+
     /// <summary>Gets or sets the name or address of the PC that runs OBS.</summary>
     public string Host { get; set; } = "";
 
@@ -18,10 +38,10 @@ public sealed class PluginSettings
     /// <summary>Gets or sets the password, encrypted for the Windows user. Never the password itself: SimHub keeps backups of this file.</summary>
     public string ProtectedPassword { get; set; } = "";
 
-    /// <summary>Gets or sets the scene for driving.</summary>
+    /// <summary>Gets or sets the scene for driving, as 1.0.0 had it. Now in the profile; kept for a user who goes back to 1.0.0.</summary>
     public string DrivingScene { get; set; } = "TS-GamePlay";
 
-    /// <summary>Gets or sets the scene for a paused game.</summary>
+    /// <summary>Gets or sets the scene for a paused game, as 1.0.0 had it; see <see cref="DrivingScene"/>.</summary>
     public string PausedScene { get; set; } = "TS-Paused";
 
     /// <summary>Gets or sets the scene for when there is nothing to record.</summary>
@@ -48,6 +68,9 @@ public sealed class PluginSettings
     /// <summary>Gets or sets a value indicating whether the page's OBS section is open.</summary>
     public bool ObsSectionExpanded { get; set; } = true;
 
+    /// <summary>Gets or sets a value indicating whether the page's PROFILES section is open.</summary>
+    public bool ProfilesSectionExpanded { get; set; } = true;
+
     /// <summary>Gets or sets a value indicating whether the page's RECORDING section is open.</summary>
     public bool RecordingSectionExpanded { get; set; } = true;
 
@@ -58,14 +81,59 @@ public sealed class PluginSettings
     public OwnRecording? Own { get; set; }
 
     /// <summary>
+    /// Brings settings as read, or new ones, to their present form. Those of 1.0.0, which knew the truck games only, become the
+    /// profile for them with the same scenes, and Watch only is switched on once, so that the user can compare first.
+    /// </summary>
+    /// <returns><see langword="true"/> when they had to be changed and should be saved.</returns>
+    public bool Upgrade()
+    {
+        Profiles = [.. (Profiles ?? []).Where(p => p is not null)];
+        Picks = [.. (Picks ?? []).Where(p => p is { Game: not null, Profile: not null })];
+        Profiles.ForEach(p => p.FillGaps());
+        if (Form >= WithProfiles)
+        {
+            return false;
+        }
+
+        var trucks = ProfileTemplates.Trucks();
+        trucks.Scene = DrivingScene;
+        trucks.PausedScene = PausedScene;
+        Add(trucks);
+        WatchOnly = true;
+        Form = WithProfiles;
+        return true;
+    }
+
+    /// <summary>
+    /// Adds a profile at the end, with an id and number of its own.
+    /// </summary>
+    /// <param name="template">What to start from: a template or another profile. It is not changed.</param>
+    /// <returns>The new profile.</returns>
+    public RecordingProfile Add(RecordingProfile template)
+    {
+        var profile = template.Copy();
+        profile.Id = RecordingProfile.NewId();
+        profile.Number = LastProfileNumber = Profiles.Select(p => p.Number).Append(LastProfileNumber).Max() + 1;
+        profile.Name = FreeName(template.Name);
+        Profiles.Add(profile);
+        return profile;
+    }
+
+    /// <summary>
     /// The settings the recorder needs.
     /// </summary>
     /// <param name="password">The password, decrypted.</param>
-    /// <returns>The recorder's settings.</returns>
-    public RecorderOptions ToOptions(string password) => new(
-        new ObsEndpoint(Host.Trim(), Port, password),
-        new SceneNames(DrivingScene.Trim(), PausedScene.Trim(), StoppedScene.Trim()),
-        WatchOnly);
+    /// <returns>A copy that later changes do not reach.</returns>
+    public HostSettings ToHost(string password)
+    {
+        var profiles = Profiles.Select(p => p.Copy()).ToList();
+        var scenes = new SceneSet(profiles.SelectMany(p => p.SceneNames()).Append(StoppedScene));
+        return new HostSettings(
+            new RecorderOptions(new ObsEndpoint(Host.Trim(), Port, password), scenes, WatchOnly),
+            RequiredProcess(),
+            profiles,
+            StoppedScene);
+    }
 
     /// <summary>
     /// The program that has to run for recording.
@@ -80,5 +148,19 @@ public sealed class PluginSettings
         }
 
         return NeedsSender && name.Length > 0 ? name : null;
+    }
+
+    /// <summary>A name that no profile has yet.</summary>
+    /// <param name="name">The wanted name.</param>
+    /// <returns>The name, with a number when it is taken.</returns>
+    private string FreeName(string name)
+    {
+        var free = name;
+        for (var i = 2; Profiles.Any(p => p.Name == free); i++)
+        {
+            free = $"{name} {i}";
+        }
+
+        return free;
     }
 }

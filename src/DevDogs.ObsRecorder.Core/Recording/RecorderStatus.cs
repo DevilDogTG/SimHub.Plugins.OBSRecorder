@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using DevDogs.ObsRecorder.Core.Obs;
 
@@ -23,11 +24,11 @@ public enum LinkState
 /// Everything the worker needs to know from the settings.
 /// </summary>
 /// <param name="Endpoint">Where OBS is.</param>
-/// <param name="Scenes">The scene names.</param>
+/// <param name="Scenes">Every scene the settings name, to say which of them OBS lacks.</param>
 /// <param name="WatchOnly">Whether to only log what would be done, and send OBS no command.</param>
 public sealed record RecorderOptions(
     ObsEndpoint Endpoint,
-    SceneNames Scenes,
+    SceneSet Scenes,
     bool WatchOnly);
 
 /// <summary>
@@ -45,7 +46,8 @@ public sealed record RecorderOptions(
 /// <param name="Matches">Watch only: how often OBS did what the plugin would have done.</param>
 /// <param name="Differences">Watch only: how often it did something else.</param>
 /// <param name="PauseStuck">Whether OBS's pause is stuck, so that it neither pauses nor resumes until it is restarted.</param>
-/// <param name="NotOwn">Whether a job should be recorded while OBS has a recording open that the plugin did not start.</param>
+/// <param name="NotOwn">Whether something should be recorded while OBS has a recording open that the plugin did not start.</param>
+/// <param name="Scenes">The scenes OBS has, when last asked; <see langword="null"/> before that.</param>
 public sealed record RecorderStatus(
     LinkState Link,
     string? ObsVersion,
@@ -59,7 +61,8 @@ public sealed record RecorderStatus(
     int Matches,
     int Differences,
     bool PauseStuck,
-    bool NotOwn)
+    bool NotOwn,
+    IReadOnlyList<string>? Scenes = null)
 {
     /// <summary>What to say while <see cref="PauseStuck"/>.</summary>
     public const string PauseStuckText =
@@ -111,7 +114,7 @@ public sealed record RecorderTimings
     /// <summary>Gets the longest wait before connecting again.</summary>
     public TimeSpan LongestReconnect { get; init; } = TimeSpan.FromSeconds(30);
 
-    /// <summary>Gets the longest wait before connecting again while a truck game runs.</summary>
+    /// <summary>Gets the longest wait before connecting again while a game with a profile runs.</summary>
     public TimeSpan LongestReconnectInGame { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>Gets how long Watch only gives the current recording setup before it compares.</summary>

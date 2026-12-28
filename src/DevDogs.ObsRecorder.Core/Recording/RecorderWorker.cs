@@ -36,6 +36,7 @@ public sealed class RecorderWorker : IDisposable
     // Written under _gate by any thread.
     private RecorderOptions _options;
     private DriveState _drive;
+    private SceneNames _scenes = SceneNames.None;
     private WantedState _wanted;
     private RecorderStatus _status;
     private int _optionsVersion;
@@ -45,8 +46,11 @@ public sealed class RecorderWorker : IDisposable
     // Set by ConnectNow on any thread, cleared by the worker.
     private volatile bool _hurry;
 
-    // Whether OBS has been this plugin's business: a truck game was seen, or its own recording was open. Never cleared.
+    // Whether OBS has been this plugin's business: a game with a profile was seen, or its own recording was open. Never cleared.
     private volatile bool _engaged;
+
+    // Set by RefreshScenes on any thread, cleared by the worker.
+    private volatile bool _scenesDue;
 
     // Only the worker's own task changes these; Own reads the first from any thread.
     private readonly HashSet<string> _missingScenes = new(StringComparer.Ordinal);
@@ -85,7 +89,7 @@ public sealed class RecorderWorker : IDisposable
         _log = log;
         _timings = timings ?? new RecorderTimings();
         _drive = DriveState.Nothing with { Known = own is null };
-        _wanted = WantedState.From(_drive, options.Scenes);
+        _wanted = WantedState.From(_drive, _scenes);
         _status = new RecorderStatus(LinkState.NotSetUp, null, null, null, _wanted, null, null, null, options.WatchOnly, 0, 0, false, false);
         _running = Task.Run(RunAsync);
     }
@@ -114,7 +118,6 @@ public sealed class RecorderWorker : IDisposable
     /// <param name="options">The settings.</param>
     public void Configure(RecorderOptions options)
     {
-        WantedState wanted;
         lock (_gate)
         {
             if (options == _options)
@@ -124,18 +127,9 @@ public sealed class RecorderWorker : IDisposable
 
             _options = options;
             _optionsVersion++;
-            wanted = WantedState.From(_drive, options.Scenes);
-            if (wanted.Active)
-            {
-                SetWanted();
-            }
-            else
-            {
-                _wanted = wanted; // not a change to act on: without a game OBS is left alone
-            }
         }
 
-        SetStatus(s => s with { Wanted = wanted, WatchOnly = options.WatchOnly, Matches = 0, Differences = 0 });
+        SetStatus(s => s with { WatchOnly = options.WatchOnly, Matches = 0, Differences = 0 });
         _wake.Set();
     }
 
@@ -149,15 +143,25 @@ public sealed class RecorderWorker : IDisposable
     }
 
     /// <summary>
+    /// Asks OBS for its scenes again, for a page that offers them.
+    /// </summary>
+    public void RefreshScenes()
+    {
+        _scenesDue = true;
+        _wake.Set();
+    }
+
+    /// <summary>
     /// Takes what the player is doing. Returns at once; safe to call from SimHub's update.
     /// </summary>
     /// <param name="drive">What the player is doing.</param>
-    public void Observe(DriveState drive)
+    /// <param name="scenes">The scenes for it.</param>
+    public void Observe(DriveState drive, SceneNames scenes)
     {
         WantedState wanted;
         lock (_gate)
         {
-            if (drive == _drive)
+            if (drive == _drive && scenes == _scenes)
             {
                 return;
             }
@@ -167,13 +171,21 @@ public sealed class RecorderWorker : IDisposable
                 _jobVersion++; // the next job may record again after a stop by hand
             }
 
+            var renamed = drive == _drive;
             _drive = drive;
-            if (!SetWanted())
+            _scenes = scenes;
+            wanted = WantedState.From(drive, scenes);
+            if (wanted == _wanted)
             {
                 return;
             }
 
-            wanted = _wanted;
+            _wanted = wanted;
+            if (wanted.Active || !renamed) // a scene renamed without a game is no change to act on: OBS is left alone then
+            {
+                _wantedVersion++;
+                _engaged |= wanted.Active;
+            }
         }
 
         SetStatus(s => s with { Wanted = wanted });
@@ -194,22 +206,6 @@ public sealed class RecorderWorker : IDisposable
         {
             // Reported by the worker itself.
         }
-    }
-
-    /// <summary>Works out the wanted state again; the caller holds the gate.</summary>
-    /// <returns><see langword="true"/> when it changed.</returns>
-    private bool SetWanted()
-    {
-        var wanted = WantedState.From(_drive, _options.Scenes);
-        if (wanted == _wanted)
-        {
-            return false;
-        }
-
-        _wanted = wanted;
-        _wantedVersion++;
-        _engaged |= wanted.Active;
-        return true;
     }
 
     /// <summary>The worker: connect, serve, and connect again until disposed.</summary>
@@ -385,13 +381,20 @@ public sealed class RecorderWorker : IDisposable
                 continue;
             }
 
+            if (_scenesDue)
+            {
+                var problem = MissingScenes();
+                await ReadScenesAsync(connection).ConfigureAwait(false);
+                SetStatus(s => s.Problem == problem ? s with { Problem = MissingScenes() } : s);
+            }
+
             await LookAsync(connection).ConfigureAwait(false);
             await _wake.WaitAsync(_timings.Look, _stop.Token).ConfigureAwait(false);
         }
     }
 
     /// <summary>
-    /// Whether nothing is to be done: no truck game was found yet, though a recording of this plugin's is open, or none was
+    /// Whether nothing is to be done: no game was found yet, though a recording of this plugin's is open, or none was
     /// seen at all, so that OBS is not its business.
     /// </summary>
     /// <param name="wanted">The wanted state.</param>
@@ -424,15 +427,16 @@ public sealed class RecorderWorker : IDisposable
         SetStatus(s => s with { Link = LinkState.Connected, ObsVersion = obsVersion, LinkProblem = null, LinkFailure = null, Problem = problem });
     }
 
-    /// <summary>Notes which of the three scenes OBS does not have.</summary>
+    /// <summary>Reads OBS's scenes and notes which of the settings' scenes it does not have.</summary>
     /// <param name="connection">The connection.</param>
     /// <returns>A task that completes when it is known.</returns>
     private async Task ReadScenesAsync(ObsConnection connection)
     {
-        var names = CurrentOptions().Options.Scenes;
+        _scenesDue = false; // before asking: a call after this counts for the next time
         var scenes = await connection.GetScenesAsync(_stop.Token).ConfigureAwait(false);
         _missingScenes.Clear();
-        _missingScenes.UnionWith(new[] { names.Driving, names.Paused, names.Stopped }.Except(scenes));
+        _missingScenes.UnionWith(CurrentOptions().Options.Scenes.Except(scenes));
+        SetStatus(s => s.Scenes?.SequenceEqual(scenes) == true ? s : s with { Scenes = scenes });
     }
 
     /// <summary>The problem to show for scenes OBS does not have.</summary>
@@ -471,9 +475,9 @@ public sealed class RecorderWorker : IDisposable
                 wanted.Recording, recording.Mode, _own is not null, _heldOffJob == CurrentJob(), _pauseStuck, wanted.Known);
 
             // The recording should show neither the paused nor the stopped scene: leave the recording first, then the scene.
-            if (scene != wanted.Scene && !_missingScenes.Contains(wanted.Scene) && step is not (RecordingStep.Stop or RecordingStep.Pause))
+            if (wanted.Scene is { } next && scene != next && !_missingScenes.Contains(next) && step is not (RecordingStep.Stop or RecordingStep.Pause))
             {
-                await SwitchSceneAsync(connection, wanted.Scene).ConfigureAwait(false);
+                await SwitchSceneAsync(connection, next).ConfigureAwait(false);
                 continue;
             }
 
@@ -635,7 +639,7 @@ public sealed class RecorderWorker : IDisposable
             {
                 _heldOffJob = CurrentJob();
                 _heldOffAt = DateTime.UtcNow;
-                Report("The recording was stopped in OBS. It starts again with the next job.");
+                Report("The recording was stopped in OBS. The next one starts as usual.");
             }
 
             _stopping = false;
@@ -737,7 +741,7 @@ public sealed class RecorderWorker : IDisposable
         }
 
         var (scene, recording) = await LookAsync(connection).ConfigureAwait(false);
-        if (scene == wanted.Scene && recording.Mode == wanted.Recording)
+        if ((wanted.Scene is null || scene == wanted.Scene) && recording.Mode == wanted.Recording)
         {
             _log.Info("Watch only: OBS is there.");
             SetStatus(s => s with { Matches = s.Matches + 1 });

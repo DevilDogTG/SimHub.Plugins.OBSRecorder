@@ -1,6 +1,7 @@
 <UserControl x:Class="DevDogs.ObsRecorder.UI.SettingsControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:DevDogs.ObsRecorder.UI"
              xmlns:styles="clr-namespace:SimHub.Plugins.Styles;assembly=SimHub.Plugins">
   <!-- Laid out like the other DevDogs pages: SimHub's own controls, a version line and update notice on top, foldable
        sections, every row's label in a 248 px column. Every change applies at once, but for the connection: OBS can only
@@ -149,7 +150,7 @@
                              AutomationProperties.LiveSetting="Polite" />
                 </Grid>
               </styles:SHSubSection>
-              <styles:SHSubSection Title="Scenes">
+              <styles:SHSubSection Title="Scene">
                 <Grid>
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="248" />
@@ -157,31 +158,25 @@
                   </Grid.ColumnDefinitions>
                   <Grid.RowDefinitions>
                     <RowDefinition Height="40" />
-                    <RowDefinition Height="40" />
-                    <RowDefinition Height="40" />
                   </Grid.RowDefinitions>
-                  <TextBlock Grid.Row="0" Style="{StaticResource Label}" Text="Driving"
-                             ToolTip="The scene's name in OBS, spelled exactly the same." />
-                  <TextBox Grid.Row="0" Grid.Column="1" Style="{StaticResource Field}"
-                           Text="{Binding DrivingScene, NotifyOnSourceUpdated=True}" />
-                  <TextBlock Grid.Row="1" Style="{StaticResource Label}" Text="Paused, in a menu or loading"
-                             ToolTip="The scene's name in OBS, spelled exactly the same." />
-                  <TextBox Grid.Row="1" Grid.Column="1" Style="{StaticResource Field}"
-                           Text="{Binding PausedScene, NotifyOnSourceUpdated=True}" />
-                  <TextBlock Grid.Row="2" Style="{StaticResource Label}" Text="Nothing to record"
-                             ToolTip="The scene's name in OBS, spelled exactly the same." />
-                  <TextBox Grid.Row="2" Grid.Column="1" Style="{StaticResource Field}"
-                           Text="{Binding StoppedScene, NotifyOnSourceUpdated=True}" />
+                  <TextBlock Style="{StaticResource Label}" Text="Nothing to record"
+                             ToolTip="Shown once when the game closes; then OBS is yours. The other scenes are in the profile." />
+                  <local:SceneField x:Name="StoppedSceneBox" Grid.Column="1" />
                 </Grid>
               </styles:SHSubSection>
             </StackPanel>
+          </styles:SHSection>
+
+          <styles:SHSection Title="PROFILES" ShowSeparator="True" Expandable="True"
+                            IsExpanded="{Binding ProfilesSectionExpanded, Mode=TwoWay, NotifyOnSourceUpdated=True}">
+            <local:ProfilesPanel x:Name="Profiles" />
           </styles:SHSection>
 
           <styles:SHSection Title="RECORDING" ShowSeparator="True" Expandable="True"
                             IsExpanded="{Binding RecordingSectionExpanded, Mode=TwoWay, NotifyOnSourceUpdated=True}">
             <StackPanel>
               <TextBlock Style="{StaticResource Note}"
-                         Text="Records while a job is under way and pauses with the game. A recording you start in OBS yourself is never touched. One you stop yourself starts again with the next job." />
+                         Text="A recording you start in OBS yourself is never touched. After one you stop yourself, the next one starts as usual." />
               <Grid Margin="12,8,0,0">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="248" />

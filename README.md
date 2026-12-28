@@ -1,26 +1,30 @@
 # DevDogs OBS Recorder
 
-A [SimHub](https://www.simhubdash.com/) plugin that records Euro Truck Simulator 2 and American Truck Simulator jobs in
-[OBS Studio](https://obsproject.com/): it starts, pauses and stops the recording and switches scenes as you drive.
+A [SimHub](https://www.simhubdash.com/) plugin that records your games in [OBS Studio](https://obsproject.com/): it starts, pauses
+and stops the recording and switches scenes as you play. When, you say in a profile for each game, with SimHub's values and
+formulas. One for jobs in Euro Truck Simulator 2 and American Truck Simulator is ready to use.
 
 ## What it does
 
+SimHub's game chooses the profile, and the profile says what OBS should be doing. With the *Trucks* profile:
+
 | You are | Scene | Recording |
 |---|---|---|
-| driving on a job | Driving | on |
-| on a job, paused, in a menu or loading | Paused | paused |
-| driving without a job | Driving | off |
-| paused without a job | Paused | off |
-| not in a truck game | Nothing to record | off |
+| driving on a job | Scene | on |
+| on a job, paused, in a menu or loading | Scene while paused | paused |
+| driving without a job | Scene | off |
+| paused without a job | Scene while paused | off |
+| not in a game with a profile | Nothing to record | off |
 
 - **It corrects itself.** When OBS was closed, restarted or out of reach, the plugin connects again and brings it to what it
   should be doing. SimHub never waits for OBS.
-- **It leaves your own recordings alone.** One that you start in OBS is never paused or stopped. One that you stop during a job
-  starts again only with the next job.
+- **It leaves your own recordings alone.** One that you start in OBS is never paused or stopped. One that you stop yourself
+  is not started again before the next one is due, for example with the next job.
 - **It pauses as soon as the game does**, and goes on once the game has run for 0.3 seconds: loading screens and menus let the
   game run for an instant, which does not belong in the video.
-- **Without a game it does nothing.** When you quit the game it goes to the *Nothing to record* scene once, and then OBS is yours.
-- **When SimHub closes during a job, the recording goes on,** and the plugin takes the same one up again when SimHub is back.
+- **Without a game that has a profile it does nothing.** When you quit the game it goes to the
+  *Nothing to record* scene once, and then OBS is yours.
+- **When SimHub closes, the recording goes on,** and the plugin takes the same one up again when SimHub is back.
   SimHub needs some seconds to find the game and hears nothing from a paused one, so until then no recording is started or
   stopped. When the game was closed meanwhile, the recording is stopped after half a minute.
 
@@ -28,7 +32,8 @@ A [SimHub](https://www.simhubdash.com/) plugin that records Euro Truck Simulator
 
 - SimHub 9.x
 - OBS Studio 28 or later (its WebSocket server is built in), on this PC or another one
-- [DevDogs Truck Simulator](https://github.com/DevilDogTG/SimHub.Plugins.TruckSimulator), which tells whether a job is under way
+- For the *Trucks* profile: [DevDogs Truck Simulator](https://github.com/DevilDogTG/SimHub.Plugins.TruckSimulator), which tells
+  whether a job is under way
 
 ## Install
 
@@ -45,14 +50,48 @@ A [SimHub](https://www.simhubdash.com/) plugin that records Euro Truck Simulator
    password, and click **Save and connect**. The plugin asks OBS first: with a wrong password nothing is saved and the line below
    says so. When OBS is closed they are saved and checked later. To change them, click **Change**; an empty password keeps the
    saved one.
-3. Enter the names of your three scenes, spelled as in OBS. The page says so when OBS does not have one.
-4. **Watch only** is on in a new installation: the plugin sends OBS nothing. Drive a little and look at **OBS should be** on the
+3. Under **PROFILES**, choose the scenes of *Trucks*, or add a profile for another game and say when it records. The scene lists
+   hold OBS's own scenes while it is connected. *Nothing to record*, the scene for when the game closes, is under **OBS**.
+4. **Watch only** is on in a new installation: the plugin sends OBS nothing. Play a little and look at **OBS should be** on the
    page. When that is right, switch **Watch only** off.
 
 If another plugin or SimHub rule controls the recording already, switch it off before you switch **Watch only** off.
 
 **Two PCs:** if a program on the game PC sends the picture to the recording PC, switch on **Only while a program runs here** and
 enter its process name without `.exe`, for example `obs64`. Without that program the plugin goes to *Nothing to record*.
+
+## Profiles
+
+| Field | Meaning |
+|---|---|
+| Games | SimHub's games that this profile is for. A program that is no game works too: add it to SimHub as a custom game. |
+| Only with this car | SimHub's id of a car. Such a profile goes before one without a car. |
+| Record when | A formula. One file runs for as long as it says yes. Empty: never. |
+| Paused when | A formula. The recording pauses and goes on in the same file. |
+| Paused while this stands still | A property that moves while the game goes on, for example its clock. |
+| Scene, Scene while paused | Empty: OBS keeps the scene it has. |
+| Other scenes | Shown instead of *Scene* while a formula says yes. The first that does counts. |
+| After a button picked it | Stay with this profile for the game, next time too, or let the game choose again when it closes. |
+
+- **Formulas are SimHub's own** (NCalc or JavaScript), typed or made in SimHub's editor with the button beside the field. The line
+  below says what the formula answers right now.
+- **A value that SimHub does not have is not a no.** While a plugin reloads the last answer counts for ten seconds; after that
+  nothing is recorded and the page says which value is missing. `isnull([value], false)` says yourself what a missing one means.
+- **Formulas cannot read files or the network.**
+- **Templates are examples to change.** *Trucks* has another scene for cars, `[DDTruckPlugin.SteeringLock.VehicleClass] = 'Car'`,
+  which is not used until you choose a scene for it. *New profile* is empty.
+- **Two profiles for one game**, for example for left-hand and right-hand drive: click **Copy**, change the scene, and switch
+  with a button. The recording goes on in the same file when both want to record, and only the scene changes.
+
+### Buttons
+
+The page has a field for each, and SimHub lists them under *Controls and events* too:
+
+| Action | What it does |
+|---|---|
+| `DDObsRecorderPlugin.NextProfile`, `DDObsRecorderPlugin.PreviousProfile` | The next or previous profile for this game |
+| `DDObsRecorderPlugin.AutomaticProfile` | Lets the game choose again |
+| `DDObsRecorderPlugin.UseProfile<number>` | That profile. The number stays the same when you rename it. |
 
 ### Watch only
 
@@ -66,7 +105,7 @@ three seconds later, whether OBS did the same. The page counts both. That is a s
   recordings should still run, with the pauses in them. To fix it, restart the OBS that records while no recording runs. The
   message goes when OBS is back.
 - **OBS has a recording open that this plugin did not start.** The plugin leaves it alone and records nothing itself. Stop that
-  recording in OBS if the plugin should record the job: it starts its own when the game next pauses or goes on.
+  recording in OBS if the plugin should record: it starts its own when the game next pauses or goes on.
 
 SimHub's log has both too.
 
@@ -79,6 +118,7 @@ SimHub's log has both too.
 | `DDObsRecorderPlugin.RecordingPaused` | bool | OBS has a paused recording |
 | `DDObsRecorderPlugin.Scene` | text | OBS's scene |
 | `DDObsRecorderPlugin.Wanted` | text | What OBS should be doing, for example `Recording on Driving` |
+| `DDObsRecorderPlugin.Profile` | text | The profile in use; empty when the game has none |
 | `DDObsRecorderPlugin.WatchOnly` | bool | *Watch only* is on |
 | `DDObsRecorderPlugin.Problem` | text | What is wrong; empty when all is well |
 

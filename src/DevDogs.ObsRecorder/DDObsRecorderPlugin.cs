@@ -1,12 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Windows.Controls;
 using System.Windows.Media;
 using DevDogs.ObsRecorder.Core.Hosting;
 using DevDogs.ObsRecorder.Core.Obs;
+using DevDogs.ObsRecorder.Core.Profiles;
 using DevDogs.ObsRecorder.Core.Recording;
 using DevDogs.ObsRecorder.Core.Settings;
 using DevDogs.ObsRecorder.Core.Updates;
@@ -21,18 +24,12 @@ namespace DevDogs.ObsRecorder;
 /// file, so it never changes.
 /// </summary>
 [PluginName("DevDogs OBS Recorder")]
-[PluginDescription("Records Euro Truck Simulator 2 and American Truck Simulator jobs in OBS Studio.")]
+[PluginDescription("Records in OBS Studio while you play, with a profile per game: when to record, when to pause, which scene to show.")]
 [PluginAuthor("DevilDogTG")]
 public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
 {
     /// <summary>The key SimHub stores the settings under.</summary>
     private const string SettingsKey = "Settings";
-
-    /// <summary>DevDogs Truck Simulator's property that says whether a job is under way.</summary>
-    private const string JobProperty = "DDTruckPlugin.Job.InProgress";
-
-    /// <summary>The truck games' telemetry clock; it stands still while the game is paused.</summary>
-    private const string ClockProperty = "DataCorePlugin.GameRawData.Timestamp";
 
     /// <summary>How often SimHub's data is looked at, in milliseconds; frames come far more often.</summary>
     private const int ReadInterval = 100;
@@ -52,6 +49,8 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
     /// <summary>The newest instance: it holds the settings in effect.</summary>
     private static DDObsRecorderPlugin? _current;
 
+    private readonly SimHubFormulas _formulas = new();
+    private readonly HashSet<int> _profileButtons = [];
     private RecorderHost? _host;
     private int? _lastRead;
 
@@ -83,12 +82,18 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
     {
         RemoveUpdateLeftovers();
         Settings = this.ReadCommonSettings(SettingsKey, () => new PluginSettings());
-        var (options, process) = Options();
+        if (Settings.Upgrade())
+        {
+            this.SaveCommonSettings(SettingsKey, Settings);
+            SimHub.Logging.Current.Info($"{PluginLog.Prefix}The settings are now a profile, {Settings.Profiles[0].Name}, and Watch only is on.");
+        }
+
+        var settings = HostSettings();
         var reused = true;
         var host = _sharedHost.Acquire(() =>
         {
             reused = false;
-            return new RecorderHost(options, process, Settings.Own, Remember, new PluginLog(), IsRunning);
+            return new RecorderHost(settings, Settings.Own, Remember, new ProfilePicks(Settings.Picks, Remember), new PluginLog(), IsRunning);
         });
         lock (_saving)
         {
@@ -96,7 +101,7 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
             Settings.Own = host.Worker.Own ?? (reused ? null : Settings.Own);
         }
 
-        host.Configure(options, process);
+        host.Configure(settings);
         _host = host;
 
         this.AttachDelegate("Connected", () => host.Worker.Status.Link == LinkState.Connected);
@@ -106,12 +111,18 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
         this.AttachDelegate("Wanted", () => host.Worker.Status.Wanted.ToString());
         this.AttachDelegate("WatchOnly", () => host.Worker.Status.WatchOnly);
         this.AttachDelegate("Problem", () => Problem(host) ?? "");
+        this.AttachDelegate("Profile", () => host.Profile?.Name ?? "");
+        AddButton("NextProfile", () => host.PickNext(1));
+        AddButton("PreviousProfile", () => host.PickNext(-1));
+        AddButton("AutomaticProfile", () => host.Pick(null));
+        SetProfileButtons();
         SimHub.Logging.Current.Info(
             $"{PluginLog.Prefix}{InformationalVersion} loaded{(reused ? "; the recorder kept running" : "")}{(Settings.WatchOnly ? "; watch only" : "")}.");
     }
 
     /// <summary>
-    /// Called by SimHub on every frame, whether or not a game is running. Only leaves a note for the recorder.
+    /// Called by SimHub on every frame, whether or not a game is running. Asks the profile's formulas and leaves a note for the
+    /// recorder; never waits for OBS.
     /// </summary>
     /// <param name="pluginManager">The SimHub plugin manager.</param>
     /// <param name="data">The current game data.</param>
@@ -125,11 +136,8 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
 
         _lastRead = tick;
         host.Observe(
-            data.GameName,
-            data.RunningGameProcessDetected,
-            data.GamePaused,
-            pluginManager.GetPropertyValue(JobProperty),
-            pluginManager.GetPropertyValue(ClockProperty),
+            new GameLook(data.GameName, data.RunningGameProcessDetected, data.NewData?.CarId),
+            _formulas,
             DateTime.UtcNow);
     }
 
@@ -140,12 +148,13 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
     /// <returns>The page.</returns>
     public Control GetWPFSettingsControl(PluginManager pluginManager) => new SettingsControl(
         Settings,
-        ApplySettings,
+        ChangeSettings,
         new ConnectionForm(
             new ObsEndpoint(Settings.Host, Settings.Port, Secret.Read(Settings.ProtectedPassword) ?? ""),
             SaveConnection,
             endpoint => ObsConnection.CheckAsync(endpoint, new RecorderTimings().Request)),
-        () => _host is { } host ? (host.Worker.Status, host.Drive, Problem(host)) : null,
+        () => _host,
+        Problem,
         new PageUpdates(InformationalVersion, _sharedUpdater.Value, () => Settings, RestartSimHub));
 
     /// <summary>
@@ -171,7 +180,7 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
     {
         var status = host.Worker.Status;
         return status.LinkProblem
-            ?? (host.JobUnknown ? "DevDogs Truck Simulator does not say whether a job is on. Is it installed and enabled in SimHub?" : null)
+            ?? host.FormulaProblem
             ?? status.Trouble;
     }
 
@@ -203,9 +212,46 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
         }
     }
 
-    /// <summary>The recorder's settings and the program it needs, from the user's settings.</summary>
-    /// <returns>Both.</returns>
-    private (RecorderOptions Options, string? Process) Options()
+    /// <summary>Keeps the profiles that were picked, over a SimHub restart. Called from any thread.</summary>
+    /// <param name="picks">The picks.</param>
+    private static void Remember(IReadOnlyList<ProfilePick> picks)
+    {
+        lock (_saving)
+        {
+            if (_current is { } plugin)
+            {
+                plugin.Settings.Picks = [.. picks];
+                plugin.SaveCommonSettings(SettingsKey, plugin.Settings);
+            }
+        }
+    }
+
+    /// <summary>Offers an action that the user can put on a button, under SimHub's Controls and events and on the page.</summary>
+    /// <param name="name">Its name; bindings use it, so it never changes.</param>
+    /// <param name="press">What it does.</param>
+    private void AddButton(string name, Action press) =>
+        PluginManager.AddAction(name, typeof(DDObsRecorderPlugin), (_, _) => press(), (_, _) => { });
+
+    /// <summary>Offers a button for each profile, and takes back those of deleted ones.</summary>
+    private void SetProfileButtons()
+    {
+        var numbers = Settings.Profiles.Select(p => p.Number).ToList();
+        foreach (var number in _profileButtons.Except(numbers).ToList())
+        {
+            PluginManager.RemoveAction("UseProfile" + number, typeof(DDObsRecorderPlugin));
+            _profileButtons.Remove(number);
+        }
+
+        foreach (var number in numbers.Except(_profileButtons).ToList())
+        {
+            AddButton("UseProfile" + number, () => _host?.Pick(number));
+            _profileButtons.Add(number);
+        }
+    }
+
+    /// <summary>What the recorder needs from the user's settings.</summary>
+    /// <returns>A copy of it.</returns>
+    private HostSettings HostSettings()
     {
         var password = Secret.Read(Settings.ProtectedPassword);
         if (password is null)
@@ -213,29 +259,33 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
             SimHub.Logging.Current.Warn(PluginLog.Prefix + "The saved OBS password cannot be read on this PC or by this Windows user: enter it again.");
         }
 
-        return (Settings.ToOptions(password ?? ""), Settings.RequiredProcess());
+        return Settings.ToHost(password ?? "");
     }
 
-    /// <summary>Saves the settings the page changed and hands them to the recorder.</summary>
-    private void ApplySettings()
+    /// <summary>Changes the settings, saves them and hands them to the recorder.</summary>
+    /// <param name="change">The change; the recorder may save them too, from another thread, so it waits for this.</param>
+    private void ChangeSettings(Action change)
     {
         lock (_saving)
         {
+            change();
             this.SaveCommonSettings(SettingsKey, Settings);
         }
 
-        var (options, process) = Options();
-        _host?.Configure(options, process);
+        _host?.Configure(HostSettings());
+        SetProfileButtons();
     }
 
     /// <summary>Saves the connection the page's form was given, the password encrypted, and connects at once.</summary>
     /// <param name="endpoint">The connection.</param>
     private void SaveConnection(ObsEndpoint endpoint)
     {
-        Settings.Host = endpoint.Host;
-        Settings.Port = endpoint.Port;
-        Settings.ProtectedPassword = Secret.Protect(endpoint.Password);
-        ApplySettings();
+        ChangeSettings(() =>
+        {
+            Settings.Host = endpoint.Host;
+            Settings.Port = endpoint.Port;
+            Settings.ProtectedPassword = Secret.Protect(endpoint.Password);
+        });
         _host?.Worker.ConnectNow();
     }
 

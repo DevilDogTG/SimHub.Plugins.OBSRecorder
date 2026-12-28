@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Input;
-using System.Windows.Media;
 using DevDogs.ObsRecorder.Core.Settings;
 
 namespace DevDogs.ObsRecorder.UI;
@@ -10,31 +9,12 @@ namespace DevDogs.ObsRecorder.UI;
 /// </summary>
 public partial class SettingsControl
 {
-    private static readonly Brush _good = Tone(0x51, 0xD3, 0x66);
-    private static readonly Brush _warning = Tone(0xFF, 0xC8, 0x57);
-    private static readonly Brush _bad = Tone(0xFF, 0x7B, 0x72);
-
     private readonly ConnectionForm _connection;
     private bool _filling;
 
     /// <summary>Gets the password as typed, from whichever of the two fields is on.</summary>
     private string TypedPassword =>
         ShownPasswordField.Visibility == Visibility.Visible ? ShownPasswordField.Text : PasswordField.Password;
-
-    /// <summary>A colour for the line under the form.</summary>
-    /// <param name="red">Red.</param>
-    /// <param name="green">Green.</param>
-    /// <param name="blue">Blue.</param>
-    /// <returns>The brush.</returns>
-    private static Brush Tone(
-        byte red,
-        byte green,
-        byte blue)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(red, green, blue));
-        brush.Freeze();
-        return brush;
-    }
 
     /// <summary>Whether something is to be seen, as WPF says it.</summary>
     /// <param name="visible">Whether it is.</param>
@@ -97,9 +77,9 @@ public partial class SettingsControl
         {
             ConnectionNote.Foreground = note.Tone switch
             {
-                NoteTone.Good => _good,
-                NoteTone.Warning => _warning,
-                _ => _bad,
+                NoteTone.Good => PageColors.Good,
+                NoteTone.Warning => PageColors.Warning,
+                _ => PageColors.Bad,
             };
         }
     }

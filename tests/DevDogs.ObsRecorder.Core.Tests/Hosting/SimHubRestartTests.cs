@@ -6,6 +6,7 @@ using AwesomeAssertions;
 using DevDogs.ObsRecorder.Core.Hosting;
 using DevDogs.ObsRecorder.Core.Recording;
 using DevDogs.ObsRecorder.Core.Tests.Obs;
+using DevDogs.ObsRecorder.Core.Tests.Release100;
 using Xunit;
 
 namespace DevDogs.ObsRecorder.Core.Tests.Hosting;
@@ -45,10 +46,10 @@ public sealed class SimHubRestartTests : IDisposable
         }
 
         _host = new RecorderHost(
-            new RecorderOptions(_obs.Endpoint, new SceneNames("Drive", "Pause", "Stop"), false),
-            null,
+            TruckGame.Settings(_obs.Endpoint),
             _kept,
             own => _kept = own,
+            TruckGame.NoPicks(),
             _log,
             _ => true);
         await UntilAsync(() => _host.Worker.Status.Link == LinkState.Connected);

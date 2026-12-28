@@ -4,6 +4,23 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Profiles for any game:** a profile says for which games it is, when to record, when that is paused and which scene to show,
+  with SimHub's own formulas. The page shows what each formula answers right now. A game without a profile is not recorded.
+- **More scenes:** other scenes while a formula says yes, for example for another kind of vehicle.
+- **Templates:** *Trucks*, for jobs in Euro Truck Simulator 2 and American Truck Simulator, and an empty one.
+- **Buttons to switch profiles while you play:** next, previous, one for each profile, and one that lets the game choose again.
+  The recording goes on in the same file when the new profile records too. Each profile says whether it stays after that.
+- **Scenes are chosen from OBS's own list** while it is connected.
+- **Property** `Profile`: the profile in use.
+
+### Changed
+- **Your settings become the profile *Trucks*,** with the same scenes and the same behaviour.
+- **Watch only is switched on once by the update:** the plugin sends OBS nothing until you have seen that it wants the right
+  thing and switch it off.
+
 ## [1.0.0] - 2026-12-27
 
 ### Added

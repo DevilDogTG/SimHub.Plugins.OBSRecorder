@@ -1,6 +1,7 @@
 using System;
+using DevDogs.ObsRecorder.Core.Recording;
 
-namespace DevDogs.ObsRecorder.Core.Recording;
+namespace DevDogs.ObsRecorder.Core.Tests.Release100;
 
 /// <summary>
 /// One look at SimHub's data.
@@ -20,7 +21,7 @@ public sealed record DriveReading(
     bool? SenderRunning);
 
 /// <summary>
-/// Turns SimHub's readings into a steady <see cref="DriveState"/>: short gaps while SimHub reloads its plugins do not end
+/// 1.0.0's own, unchanged, to compare the trucks profile with. It turned SimHub's readings into a steady <see cref="DriveState"/>: short gaps while SimHub reloads its plugins do not end
 /// a recording. Not thread-safe; one caller updates it.
 /// </summary>
 public sealed class DriveTracker

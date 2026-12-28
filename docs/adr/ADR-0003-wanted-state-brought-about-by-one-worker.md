@@ -46,6 +46,9 @@ Option B, with these rules:
   seconds, the game has closed, or none was found in half a minute, the job counts as on, and no recording is started or
   stopped.
 
+**Amended 2026-12-28 (ADR-0005):** the wanted state comes from the profile in use, not from truck logic. Where this text says job,
+read: what the profile records.
+
 **Watch only** runs all of this but sends nothing: it logs the wanted state and, three seconds later, whether OBS is there. It
 is on in a new installation.
 

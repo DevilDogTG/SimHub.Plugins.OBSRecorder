@@ -128,7 +128,7 @@ public class ObsConnectionTests
     [Fact]
     public void ToString_Endpoint_LeavesThePasswordOut()
     {
-        var options = new RecorderOptions(new ObsEndpoint("pc", 4455, "secret"), new SceneNames("a", "b", "c"), false);
+        var options = new RecorderOptions(new ObsEndpoint("pc", 4455, "secret"), new SceneSet(["a", "b", "c"]), false);
 
         options.ToString().Should().NotContain("secret");
     }

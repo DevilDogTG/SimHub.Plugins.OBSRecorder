@@ -1,0 +1,143 @@
+<UserControl x:Class="DevDogs.ObsRecorder.UI.ProfilesPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:DevDogs.ObsRecorder.UI"
+             xmlns:simhub="clr-namespace:SimHub.Plugins.UI;assembly=SimHub.Plugins"
+             xmlns:styles="clr-namespace:SimHub.Plugins.Styles;assembly=SimHub.Plugins">
+  <UserControl.Resources>
+    <Style x:Key="Label" TargetType="TextBlock">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="0,0,12,0" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style x:Key="TopLabel" TargetType="TextBlock" BasedOn="{StaticResource Label}">
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Margin" Value="0,10,12,0" />
+    </Style>
+    <Style x:Key="Field" TargetType="TextBox">
+      <Setter Property="Width" Value="200" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="Padding" Value="4,0" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style x:Key="Beside" TargetType="TextBlock">
+      <Setter Property="Margin" Value="12,0,0,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Opacity" Value="0.7" />
+    </Style>
+  </UserControl.Resources>
+  <StackPanel>
+    <TextBlock Margin="12,0,0,0" Opacity="0.7" TextWrapping="Wrap"
+               Text="SimHub's game chooses the profile. A game without one is not recorded, and OBS is left alone. You can switch to another profile while you play: as long as that one records too, the recording goes on in the same file and only the scene changes." />
+    <Grid Margin="12,8,0,0">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="248" />
+        <ColumnDefinition Width="*" />
+      </Grid.ColumnDefinitions>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="40" />
+        <RowDefinition Height="40" />
+        <RowDefinition Height="40" />
+      </Grid.RowDefinitions>
+      <TextBlock Style="{StaticResource Label}" Text="In use" />
+      <StackPanel Grid.Column="1" Orientation="Horizontal">
+        <TextBlock x:Name="InUseText" VerticalAlignment="Center" />
+        <styles:SHButtonSecondary x:Name="AutomaticButton" Content="Let the game choose" MinWidth="90" Margin="12,0,0,0" Height="28"
+                                  Padding="12,0" VerticalAlignment="Center" VerticalContentAlignment="Center" Click="AutomaticButton_Click" />
+      </StackPanel>
+      <TextBlock Grid.Row="1" Style="{StaticResource Label}" Text="Profile to look at" />
+      <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal">
+        <ComboBox x:Name="ProfileBox" Width="200" VerticalAlignment="Center" DisplayMemberPath="Name" SelectionChanged="ProfileBox_SelectionChanged" />
+        <styles:SHButtonSecondary x:Name="UseButton" Content="Use it now" MinWidth="90" Margin="12,0,0,0" Height="28" Padding="12,0"
+                                  VerticalAlignment="Center" VerticalContentAlignment="Center" Click="UseButton_Click"
+                                  ToolTip="Picks it for SimHub's game, as its button does." />
+        <styles:SHButtonSecondary x:Name="CopyButton" Content="Copy" MinWidth="90" Margin="12,0,0,0" Height="28" Padding="12,0"
+                                  VerticalAlignment="Center" VerticalContentAlignment="Center" Click="CopyButton_Click" />
+        <styles:SHButtonSecondary x:Name="DeleteButton" Content="Delete" MinWidth="90" Margin="12,0,0,0" Height="28" Padding="12,0"
+                                  VerticalAlignment="Center" VerticalContentAlignment="Center" Click="DeleteButton_Click"
+                                  LostFocus="DeleteButton_LostFocus" />
+      </StackPanel>
+      <TextBlock Grid.Row="2" Style="{StaticResource Label}" Text="New one from a template" />
+      <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
+        <ComboBox x:Name="TemplateBox" Width="200" VerticalAlignment="Center" DisplayMemberPath="Name" />
+        <styles:SHButtonSecondary Content="Add" MinWidth="90" Margin="12,0,0,0" Height="28" Padding="12,0"
+                                  VerticalAlignment="Center" VerticalContentAlignment="Center" Click="AddButton_Click" />
+      </StackPanel>
+    </Grid>
+
+    <styles:SHSubSection x:Name="ProfileBlock" Title="Profile">
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="248" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="40" />
+          <RowDefinition Height="Auto" MinHeight="40" />
+          <RowDefinition Height="40" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="40" />
+          <RowDefinition Height="40" />
+          <RowDefinition Height="40" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="40" />
+          <RowDefinition Height="Auto" MinHeight="40" />
+        </Grid.RowDefinitions>
+        <TextBlock Style="{StaticResource Label}" Text="Name" />
+        <TextBox x:Name="NameField" Grid.Column="1" Style="{StaticResource Field}" LostFocus="Text_Commit" KeyDown="Text_KeyDown" />
+
+        <TextBlock Grid.Row="1" Style="{StaticResource TopLabel}" Text="Games"
+                   ToolTip="A program that is not a game works too: add it to SimHub as a custom game." />
+        <WrapPanel Grid.Row="1" Grid.Column="1" x:Name="GamesPlace" />
+
+        <TextBlock Grid.Row="2" Style="{StaticResource Label}" Text="Only with this car" ToolTip="SimHub's id of the car. Empty: every car." />
+        <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
+          <TextBox x:Name="CarField" Style="{StaticResource Field}" LostFocus="Text_Commit" KeyDown="Text_KeyDown" />
+          <TextBlock x:Name="CarText" Style="{StaticResource Beside}" />
+        </StackPanel>
+
+        <TextBlock Grid.Row="3" Style="{StaticResource TopLabel}" Text="Record when" ToolTip="One file runs for as long as this says yes. Empty: never." />
+        <local:FormulaField x:Name="RecordField" Grid.Row="3" Grid.Column="1" />
+
+        <TextBlock Grid.Row="4" Style="{StaticResource TopLabel}" Text="Paused when" ToolTip="The recording pauses and goes on in the same file." />
+        <local:FormulaField x:Name="PausedField" Grid.Row="4" Grid.Column="1" />
+
+        <TextBlock Grid.Row="5" Style="{StaticResource Label}" Text="Paused while this stands still"
+                   ToolTip="A SimHub property with a number that moves while the game goes on, for example its clock. Empty: only the formula above counts." />
+        <StackPanel Grid.Row="5" Grid.Column="1" Orientation="Horizontal">
+          <TextBox x:Name="ClockField" Style="{StaticResource Field}" Width="360" LostFocus="Text_Commit" KeyDown="Text_KeyDown" />
+          <TextBlock x:Name="ClockText" Style="{StaticResource Beside}" />
+        </StackPanel>
+
+        <TextBlock Grid.Row="6" Style="{StaticResource Label}" Text="Scene" />
+        <local:SceneField x:Name="SceneBox" Grid.Row="6" Grid.Column="1" />
+        <TextBlock Grid.Row="7" Style="{StaticResource Label}" Text="Scene while paused" />
+        <local:SceneField x:Name="PausedSceneBox" Grid.Row="7" Grid.Column="1" />
+
+        <TextBlock Grid.Row="8" Style="{StaticResource TopLabel}" Text="Other scenes"
+                   ToolTip="Shown instead of the scene above while the formula says yes. The first one that does counts." />
+        <StackPanel Grid.Row="8" Grid.Column="1">
+          <StackPanel x:Name="RulesPlace" />
+          <styles:SHButtonSecondary Content="Add a scene" MinWidth="90" Margin="0,4,0,8" Height="28" Padding="12,0"
+                                    HorizontalAlignment="Left" VerticalContentAlignment="Center" Click="AddRuleButton_Click" />
+        </StackPanel>
+
+        <TextBlock Grid.Row="9" Style="{StaticResource Label}" Text="After a button picked it" />
+        <ComboBox x:Name="StayBox" Grid.Row="9" Grid.Column="1" Width="360" HorizontalAlignment="Left" VerticalAlignment="Center"
+                  SelectionChanged="StayBox_SelectionChanged">
+          <ComboBoxItem Content="Stay with it for this game, next time too" />
+          <ComboBoxItem Content="Let the game choose again when it closes" />
+        </ComboBox>
+        <ContentControl Grid.Row="10" Grid.ColumnSpan="2" x:Name="ProfileButtonPlace" Focusable="False" />
+      </Grid>
+    </styles:SHSubSection>
+
+    <styles:SHSubSection Title="Buttons for every profile">
+      <StackPanel x:Name="ButtonsPlace" />
+    </styles:SHSubSection>
+  </StackPanel>
+</UserControl>

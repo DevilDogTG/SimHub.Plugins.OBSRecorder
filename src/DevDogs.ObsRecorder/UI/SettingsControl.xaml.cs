@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Threading;
+using DevDogs.ObsRecorder.Core.Hosting;
 using DevDogs.ObsRecorder.Core.Recording;
 using DevDogs.ObsRecorder.Core.Settings;
 
@@ -16,39 +17,47 @@ namespace DevDogs.ObsRecorder.UI;
 public partial class SettingsControl : UserControl
 {
     private readonly PluginSettings _settings;
-    private readonly Action _apply;
-    private readonly Func<(RecorderStatus Status, DriveState Drive, string? Problem)?> _read;
+    private readonly Action<Action> _change;
+    private readonly Func<RecorderHost?> _host;
+    private readonly Func<RecorderHost, string?> _problem;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SettingsControl"/> class.
     /// </summary>
     /// <param name="settings">The settings to show and change.</param>
-    /// <param name="apply">Saves the settings and puts them into effect.</param>
+    /// <param name="change">Runs a change to the settings, saves them and puts them into effect.</param>
     /// <param name="connection">The form for OBS's address, port and password.</param>
-    /// <param name="read">Reads how things stand; <see langword="null"/> while the plugin is not running.</param>
+    /// <param name="host">The recorder; <see langword="null"/> while the plugin is not running.</param>
+    /// <param name="problem">Says what is wrong with it.</param>
     /// <param name="updates">The update check and install.</param>
     internal SettingsControl(
         PluginSettings settings,
-        Action apply,
+        Action<Action> change,
         ConnectionForm connection,
-        Func<(RecorderStatus Status, DriveState Drive, string? Problem)?> read,
+        Func<RecorderHost?> host,
+        Func<RecorderHost, string?> problem,
         PageUpdates updates)
     {
         _settings = settings;
-        _apply = apply;
+        _change = change;
         _connection = connection;
-        _read = read;
+        _host = host;
+        _problem = problem;
         _updates = updates;
         DataContext = settings;
         InitializeComponent();
         InitializeUpdates();
         FillConnection();
+        StoppedSceneBox.Scene = settings.StoppedScene;
+        StoppedSceneBox.Edited += (_, _) => _change(() => _settings.StoppedScene = StoppedSceneBox.Scene);
+        Profiles.Attach(settings, change, host);
         Binding.AddSourceUpdatedHandler(this, (_, _) => Changed());
         AddHandler(KeyDownEvent, new KeyEventHandler(CommitOnEnter));
         _timer.Tick += (_, _) => ShowStatus();
         Loaded += (_, _) =>
         {
+            Profiles.Start();
             ShowStatus();
             _timer.Start();
             AttachUpdates();
@@ -56,6 +65,7 @@ public partial class SettingsControl : UserControl
         Unloaded += (_, _) =>
         {
             _timer.Stop();
+            Profiles.Stop();
             DetachUpdates();
         };
     }
@@ -75,25 +85,30 @@ public partial class SettingsControl : UserControl
     /// <param name="drive">What the player is doing.</param>
     /// <returns>The text.</returns>
     private static string Describe(DriveState drive) => !drive.GameOn
-        ? (drive.Known ? "No truck game" : "Looking for the game: SimHub was started during a job")
-        : (drive.OnJob ? "On a job" : "No job")
-            + (drive.Paused ? ", paused" : ", driving")
+        ? (drive.Known ? "No game with a profile runs" : "Looking for the game: SimHub was started during a recording")
+        : (drive.OnJob ? "To be recorded" : "Not to be recorded")
+            + (drive.Paused ? ", paused" : "")
             + (drive.SenderOn ? "" : "; the program that sends the picture is closed");
 
     /// <summary>Puts a change into effect.</summary>
     private void Changed()
     {
-        _apply();
+        _change(() => { });
         SettingsSaved(_settings);
     }
 
     /// <summary>Shows how things stand.</summary>
     private void ShowStatus()
     {
-        if (_read() is not var (status, drive, problem))
+        if (_host() is not { } host)
         {
             return;
         }
+
+        var status = host.Worker.Status;
+        var problem = _problem(host);
+        Profiles.Refresh();
+        StoppedSceneBox.Offer(status.Scenes);
 
         _connection.Observe(status.Link, status.LinkFailure);
         ShowConnectionNote();
@@ -103,7 +118,7 @@ public partial class SettingsControl : UserControl
             LinkState.NotSetUp => "Not set up: enter the PC that runs OBS below",
             _ => "Not connected, trying again",
         };
-        GameText.Text = Describe(drive);
+        GameText.Text = Describe(host.Drive);
         WantedText.Text = status.Wanted is { Active: false, Known: false }
             ? "Left as it is until the game is found"
             : Describe(status.Wanted.Recording, status.Wanted.Scene);
@@ -118,12 +133,12 @@ public partial class SettingsControl : UserControl
 
     /// <summary>A recording and scene, in words.</summary>
     /// <param name="recording">The recording.</param>
-    /// <param name="scene">The scene.</param>
+    /// <param name="scene">The scene; <see langword="null"/> when it is left as it is.</param>
     /// <returns>The text.</returns>
-    private static string Describe(RecordingMode recording, string scene) => recording switch
+    private static string Describe(RecordingMode recording, string? scene) => recording switch
     {
         RecordingMode.Recording => "Recording",
         RecordingMode.Paused => "Recording, paused",
         _ => "Not recording",
-    } + ", on scene " + scene;
+    } + (scene is null ? "" : ", on scene " + scene);
 }

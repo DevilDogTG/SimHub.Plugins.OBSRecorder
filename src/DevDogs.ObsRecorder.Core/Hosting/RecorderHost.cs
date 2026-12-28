@@ -1,48 +1,63 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
+using DevDogs.ObsRecorder.Core.Profiles;
 using DevDogs.ObsRecorder.Core.Recording;
 
 namespace DevDogs.ObsRecorder.Core.Hosting;
 
 /// <summary>
-/// The recorder that outlives a single plugin instance (docs/adr/ADR-0003): it reads the drive, watches the sending
-/// program and runs the worker.
+/// The recorder that outlives a single plugin instance (docs/adr/ADR-0003): it chooses the profile (docs/adr/ADR-0005), reads
+/// the game by it, watches the sending program and runs the worker.
 /// </summary>
 public sealed class RecorderHost : IDisposable
 {
     private readonly Func<string, bool> _isRunning;
     private readonly IRecorderLog _log;
-    private readonly DriveTracker _tracker;
+    private readonly ProfileTracker _tracker;
+    private readonly ProfilePicks _picks;
     private readonly object _gate = new();
     private readonly Timer _timer;
     private volatile string? _process;
     private volatile bool _processRuns;
+    private volatile RecordingProfile? _shown;
+    private volatile ProfileReadout? _readout;
     private int _looking;
+
+    // Guarded by _gate.
+    private HostSettings _settings;
+    private string? _game;
+    private string? _gameThatRuns;
+    private string? _car;
+    private bool _started;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RecorderHost"/> class and starts connecting.
     /// </summary>
-    /// <param name="options">The recorder's settings.</param>
-    /// <param name="requiredProcess">The program that has to run for recording, or <see langword="null"/>.</param>
+    /// <param name="settings">The settings.</param>
     /// <param name="own">The recording the plugin had started when SimHub last ran, if any.</param>
     /// <param name="remember">Keeps the plugin's own recording for the next run.</param>
+    /// <param name="picks">The profiles that were picked when SimHub last ran.</param>
     /// <param name="log">Where to write what happens.</param>
     /// <param name="isRunning">Whether a process of a name runs.</param>
     /// <param name="interval">How often to look for the program; every second when <see langword="null"/>.</param>
     public RecorderHost(
-        RecorderOptions options,
-        string? requiredProcess,
+        HostSettings settings,
         OwnRecording? own,
         Action<OwnRecording?> remember,
+        ProfilePicks picks,
         IRecorderLog log,
         Func<string, bool> isRunning,
         TimeSpan? interval = null)
     {
         _isRunning = isRunning;
         _log = log;
-        _process = requiredProcess;
-        _tracker = new DriveTracker(midJob: own is not null);
-        Worker = new RecorderWorker(options, own, remember, log);
+        _settings = settings;
+        _picks = picks;
+        _process = settings.RequiredProcess;
+        _tracker = new ProfileTracker(midRecording: own is not null);
+        Worker = new RecorderWorker(settings.Options, own, remember, log);
         _timer = new Timer(_ => Look(), null, TimeSpan.Zero, interval ?? TimeSpan.FromSeconds(1));
     }
 
@@ -52,58 +67,99 @@ public sealed class RecorderHost : IDisposable
     /// <summary>Gets what the player is doing.</summary>
     public DriveState Drive { get; private set; } = DriveState.Nothing;
 
-    /// <summary>Gets a value indicating whether a truck game runs without anyone telling whether a job is on.</summary>
-    public bool JobUnknown { get; private set; }
+    /// <summary>Gets the profile for SimHub's game; <see langword="null"/> when there is none, so that nothing is recorded.</summary>
+    public RecordingProfile? Profile { get; private set; }
+
+    /// <summary>Gets a value indicating whether that profile was picked, not chosen by the game.</summary>
+    public bool IsPicked { get; private set; }
+
+    /// <summary>Gets SimHub's game and car, for the page.</summary>
+    public (string? Game, string? Car) Playing { get; private set; }
+
+    /// <summary>Gets which formula of the profile in use has no answer, and why.</summary>
+    public string? FormulaProblem { get; private set; }
+
+    /// <summary>Gets what the formulas of the profile given to <see cref="Show"/> say.</summary>
+    public ProfileReadout? Readout => _readout;
 
     /// <summary>
     /// Takes new settings.
     /// </summary>
-    /// <param name="options">The recorder's settings.</param>
-    /// <param name="requiredProcess">The program that has to run for recording, or <see langword="null"/>.</param>
-    public void Configure(RecorderOptions options, string? requiredProcess)
+    /// <param name="settings">The settings.</param>
+    public void Configure(HostSettings settings)
     {
-        if (requiredProcess != _process)
+        if (settings.RequiredProcess != _process)
         {
             _processRuns = false;
-            _process = requiredProcess;
+            _process = settings.RequiredProcess;
             ThreadPool.QueueUserWorkItem(_ => Look());
         }
 
-        Worker.Configure(options);
+        lock (_gate)
+        {
+            _settings = settings;
+        }
+
+        Worker.Configure(settings.Options);
     }
 
     /// <summary>
-    /// Takes one look at SimHub's data. Returns at once.
+    /// Takes one look at SimHub's data. Asks the formulas, and never waits for OBS.
     /// </summary>
-    /// <param name="gameName">SimHub's code of the selected game.</param>
-    /// <param name="gameProcessRunning">Whether its process runs.</param>
-    /// <param name="gamePaused">Whether SimHub calls the game paused.</param>
-    /// <param name="jobInProgress">The job property's value.</param>
-    /// <param name="gameClock">The game clock property's value.</param>
+    /// <param name="look">What SimHub says about the game.</param>
+    /// <param name="formulas">SimHub's formula engine.</param>
     /// <param name="now">The current time.</param>
     public void Observe(
-        string? gameName,
-        bool gameProcessRunning,
-        bool gamePaused,
-        object? jobInProgress,
-        object? gameClock,
+        GameLook look,
+        IFormulas formulas,
         DateTime now)
     {
+        SceneNames scenes;
         lock (_gate)
         {
-            Drive = _tracker.Update(
-                new DriveReading(
-                    gameName,
-                    gameProcessRunning,
-                    gamePaused,
-                    SimHubValue.Flag(jobInProgress),
-                    SimHubValue.Number(gameClock),
-                    _process is null ? null : _processRuns),
-                now);
-            JobUnknown = Drive.GameOn && !_tracker.JobKnown;
+            if (look.Game != _game)
+            {
+                _game = look.Game;
+                _car = null;
+            }
+
+            _car = string.IsNullOrEmpty(look.Car) ? _car : look.Car; // gone in a menu; still the same car after it
+            var chosen = Choose();
+            Drive = _tracker.Update(look, chosen, formulas, _process is null || _processRuns, now);
+            FormulaProblem = _tracker.Problem;
+            Playing = (_game, _car);
+            scenes = new SceneNames(
+                Named(_tracker.Scene),
+                Named(_tracker.Profile?.PausedScene),
+                Named(_settings.StoppedScene));
+            ForgetPicks(look, chosen);
         }
 
-        Worker.Observe(Drive);
+        Worker.Observe(Drive, scenes);
+        _readout = _shown is { } shown ? ProfileReadout.Of(shown, formulas) : null;
+    }
+
+    /// <summary>
+    /// Picks a profile for SimHub's game, as a button does.
+    /// </summary>
+    /// <param name="number">The profile's number; <see langword="null"/> goes back to the automatic choice.</param>
+    public void Pick(int? number) => Pick(profiles =>
+        number is null ? (true, null) : (false, profiles.FirstOrDefault(p => p.Number == number)));
+
+    /// <summary>
+    /// Picks the next or previous of the profiles for SimHub's game.
+    /// </summary>
+    /// <param name="step">1 for the next, -1 for the previous.</param>
+    public void PickNext(int step) => Pick(profiles => (false, ProfileChooser.Step(profiles, _game, Choose(), step)));
+
+    /// <summary>
+    /// Asks a profile's formulas from now on, in use or not, for the page that shows it.
+    /// </summary>
+    /// <param name="profile">A copy of the profile; <see langword="null"/> ends it.</param>
+    public void Show(RecordingProfile? profile)
+    {
+        _shown = profile;
+        _readout = null;
     }
 
     /// <summary>Stops looking and ends the link; a recording goes on in OBS.</summary>
@@ -111,6 +167,69 @@ public sealed class RecorderHost : IDisposable
     {
         _timer.Dispose();
         Worker.Dispose();
+    }
+
+    /// <summary>A scene as entered; <see langword="null"/> when none was, which leaves OBS's as it is.</summary>
+    /// <param name="scene">The scene.</param>
+    /// <returns>Its name, or <see langword="null"/>.</returns>
+    private static string? Named(string? scene) => scene?.Trim() is { Length: > 0 } name ? name : null;
+
+    /// <summary>Chooses the profile for SimHub's game; the caller holds the gate.</summary>
+    /// <returns>The profile, or <see langword="null"/>.</returns>
+    private RecordingProfile? Choose()
+    {
+        var picked = _picks.For(_game);
+        var profile = ProfileChooser.Choose(_settings.Profiles, _game, _car, picked);
+        IsPicked = profile is not null && profile.Id == picked;
+        if (profile?.Id != Profile?.Id)
+        {
+            _log.Info($"{(_game is null or "" ? "No game" : _game)}: "
+                + (profile is null ? "no profile, nothing is recorded." : $"profile {profile.Name}{(IsPicked ? ", picked" : "")}."));
+        }
+
+        Profile = profile;
+        return profile;
+    }
+
+    /// <summary>Picks what a choice gives, for SimHub's game.</summary>
+    /// <param name="choice">Gives whether to go back to the automatic choice, or the profile.</param>
+    private void Pick(Func<IReadOnlyList<RecordingProfile>, (bool Automatic, RecordingProfile? Profile)> choice)
+    {
+        lock (_gate)
+        {
+            if (_game is not { Length: > 0 } game)
+            {
+                return;
+            }
+
+            var (automatic, profile) = choice(_settings.Profiles);
+            if (automatic || profile is not null)
+            {
+                _picks.Pick(game, profile?.Id);
+                Choose();
+            }
+        }
+    }
+
+    /// <summary>Forgets picks that end with their game; the caller holds the gate.</summary>
+    /// <param name="look">What SimHub says about the game.</param>
+    /// <param name="chosen">The profile for it.</param>
+    private void ForgetPicks(GameLook look, RecordingProfile? chosen)
+    {
+        var running = !Drive.GameOn ? null : look.ProcessRuns && chosen is not null ? look.Game : _gameThatRuns;
+        if (!_started && (Drive.GameOn || _tracker.HadTimeToFindGame))
+        {
+            _started = true;
+            _picks.Started(running, _settings.Profiles);
+        }
+
+        if (_gameThatRuns is { } before && before != running)
+        {
+            _picks.Closed(before, _settings.Profiles);
+            _car = null;
+        }
+
+        _gameThatRuns = running;
     }
 
     /// <summary>Looks whether the required program runs; skipped while an earlier look is still busy.</summary>
