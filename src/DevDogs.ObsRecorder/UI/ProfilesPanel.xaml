@@ -31,7 +31,7 @@
   </UserControl.Resources>
   <StackPanel>
     <TextBlock Margin="12,0,0,0" Opacity="0.7" TextWrapping="Wrap"
-               Text="SimHub's game chooses the profile. A game without one is not recorded, and OBS is left alone. You can switch to another profile while you play: as long as that one records too, the recording goes on in the same file and only the scene changes." />
+               Text="SimHub's game chooses the profile. A game without one is not recorded, and OBS is left alone. A profile can also be for the time when no game runs. You can switch to another profile while you play: as long as that one records too, the recording goes on in the same file and only the scene changes." />
     <Grid Margin="12,8,0,0">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="248" />
@@ -91,7 +91,7 @@
         <TextBox x:Name="NameField" Grid.Column="1" Style="{StaticResource Field}" LostFocus="Text_Commit" KeyDown="Text_KeyDown" />
 
         <TextBlock Grid.Row="1" Style="{StaticResource TopLabel}" Text="Games"
-                   ToolTip="A program that is not a game works too: add it to SimHub as a custom game." />
+                   ToolTip="For a program that is not a game: add it to SimHub as a custom game, or choose No game running and name the program in Record when." />
         <WrapPanel Grid.Row="1" Grid.Column="1" x:Name="GamesPlace" />
 
         <TextBlock Grid.Row="2" Style="{StaticResource Label}" Text="Only with this car" ToolTip="SimHub's id of the car. Empty: every car." />

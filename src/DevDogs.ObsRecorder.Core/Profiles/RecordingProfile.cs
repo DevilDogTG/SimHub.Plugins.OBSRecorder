@@ -39,7 +39,7 @@ public sealed class RecordingProfile
     /// <summary>Gets or sets the name.</summary>
     public string Name { get; set; } = "";
 
-    /// <summary>Gets or sets SimHub's codes of the games it is for. Without one only a button picks it.</summary>
+    /// <summary>Gets or sets SimHub's codes of the games it is for, and <see cref="NoGame.Code"/>. Without one only a button picks it.</summary>
     public List<string> Games { get; set; } = [];
 
     /// <summary>Gets or sets SimHub's id of the only car it is for; empty for every car.</summary>

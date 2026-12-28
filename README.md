@@ -23,7 +23,7 @@ SimHub's game chooses the profile, and the profile says what OBS should be doing
 - **It pauses as soon as the game does**, and goes on once the game has run for 0.3 seconds: loading screens and menus let the
   game run for an instant, which does not belong in the video.
 - **Without a game that has a profile it does nothing.** When you quit the game it goes to the
-  *Nothing to record* scene once, and then OBS is yours.
+  *Nothing to record* scene once, and then OBS is yours. If you want more, add a profile for *No game running*.
 - **When SimHub closes, the recording goes on,** and the plugin takes the same one up again when SimHub is back.
   SimHub needs some seconds to find the game and hears nothing from a paused one, so until then no recording is started or
   stopped. When the game was closed meanwhile, the recording is stopped after half a minute.
@@ -70,7 +70,7 @@ job that starts a new file. It stays as you left it when SimHub restarts.
 
 | Field | Meaning |
 |---|---|
-| Games | SimHub's games that this profile is for. A program that is no game works too: add it to SimHub as a custom game. |
+| Games | SimHub's games that this profile is for, and *No game running*. |
 | Only with this car | SimHub's id of a car. Such a profile goes before one without a car. |
 | Record when | A formula. One file runs for as long as it says yes. Empty: never. |
 | Paused when | A formula. The recording pauses and goes on in the same file. |
@@ -84,10 +84,41 @@ job that starts a new file. It stays as you left it when SimHub restarts.
 - **A value that SimHub does not have is not a no.** While a plugin reloads the last answer counts for ten seconds; after that
   nothing is recorded and the page says which value is missing. `isnull([value], false)` says yourself what a missing one means.
 - **Formulas cannot read files or the network.**
-- **Templates are examples to change.** *Trucks* has another scene for cars, `[DDTruckPlugin.SteeringLock.VehicleClass] = 'Car'`,
-  which is not used until you choose a scene for it. *New profile* is empty.
+- **Templates are examples to change:** choose one under *New one from a template* and click **Add**. Each has a row under *Other
+  scenes* that is not used until you choose a scene for it. In *Trucks* that is a scene for cars,
+  `[DDTruckPlugin.SteeringLock.VehicleClass] = 'Car'`. *New profile* is empty.
 - **Two profiles for one game**, for example for left-hand and right-hand drive: click **Copy**, change the scene, and switch
   with a button. The recording goes on in the same file when both want to record, and only the scene changes.
+
+### Example: Assetto Corsa
+
+| You are | Scene | Recording |
+|---|---|---|
+| on the track | Scene | on |
+| on the track, paused | Scene while paused | paused |
+| in a replay, or the game is loading | Scene while paused | off |
+
+Each time on the track is one file. Leaving the session or watching the replay ends it.
+
+- **Races only:** put `[DataCorePlugin.GameRunning] && [DataCorePlugin.GameData.SessionTypeName] = 'RACE'` in *Record when*. The
+  other names are `PRACTICE`, `QUALIFY`, `HOTLAP`, `TIME_ATTACK`, `DRIFT` and `DRAG`.
+- **Another scene for right-hand-drive cars:** SimHub does not say where the steering wheel is, so the row under *Other scenes*
+  names the cars: `in(isnull([DataCorePlugin.GameData.CarId], ''), 'ks_toyota_ae86', 'ks_toyota_supra_mkiv')`. Put in your own; the
+  page shows the id of the car you drive beside *Only with this car*. Or make a copy of the profile and switch with a button.
+
+### Example: No game running
+
+It is in use while SimHub sees no game: from half a minute after SimHub's start, and a moment after you quit a game. A game without a
+profile is still a game. As it comes it shows your *Nothing to record* scene and records nothing.
+
+- **Record a program that is no game:** with [DevDogs System Info](https://github.com/DevilDogTG/SimHub.Plugins.SystemInfo), add
+  the program's process name to its watched processes, for example `notepad`, and put the same name in *Record when* in place of
+  `myprogram`: `isnull([DDSystemInfoPlugin.Process.notepad.Running], false)`.
+- **Another way:** add the program to SimHub as a custom game and give it a profile of its own.
+- **Files:** what is recorded without a game ends when a game starts, and the other way round, so each has its own file. Only a
+  profile that is for both goes on in the same one.
+- **Buttons** for a profile that is not for *No game running* pick it for the game that SimHub has selected, for when it runs.
+- With such a profile the plugin also sets the scene when OBS or SimHub starts. Without one it leaves OBS alone until you play.
 
 ### Buttons
 

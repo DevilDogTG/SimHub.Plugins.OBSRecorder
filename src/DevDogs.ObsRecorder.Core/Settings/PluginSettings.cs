@@ -123,6 +123,19 @@ public sealed class PluginSettings
     }
 
     /// <summary>
+    /// Adds a profile from a template. One for the time without a game starts with the scene that is shown then until now, so that
+    /// adding it changes nothing in OBS.
+    /// </summary>
+    /// <param name="template">The template. It is not changed.</param>
+    /// <returns>The new profile.</returns>
+    public RecordingProfile AddFromTemplate(RecordingProfile template)
+    {
+        var profile = Add(template);
+        profile.Scene = profile.IsFor(NoGame.Code) ? StoppedScene : profile.Scene;
+        return profile;
+    }
+
+    /// <summary>
     /// The settings the recorder needs.
     /// </summary>
     /// <param name="password">The password, decrypted.</param>

@@ -51,7 +51,7 @@ public partial class ProfilesPanel : UserControl
         _settings = settings;
         _change = change;
         _host = host;
-        _games = SimHubGames.All();
+        _games = [new GameOption(NoGame.Code, "No game running"), .. SimHubGames.All()];
         TemplateBox.ItemsSource = ProfileTemplates.All;
         TemplateBox.SelectedIndex = 0;
         AddButtonEditors();
@@ -79,9 +79,11 @@ public partial class ProfilesPanel : UserControl
         var (game, car) = host.Playing;
         InUseText.Text = string.IsNullOrEmpty(game)
             ? "SimHub has no game selected"
-            : $"{NameOf(game!)}: " + (host.Profile is { } used ? used.Name + (host.IsPicked ? ", picked by you" : "") : "no profile, nothing is recorded");
+            : host.Profile is not { } used ? NameOf(game!) + ": no profile, nothing is recorded"
+            : (used.Name == NameOf(game!) ? "" : NameOf(game!) + ": ") + used.Name + (host.IsPicked ? ", picked by you" : "");
         AutomaticButton.Visibility = host.IsPicked ? Visibility.Visible : Visibility.Collapsed;
-        UseButton.IsEnabled = _profile is not null && !string.IsNullOrEmpty(game) && host.Profile?.Id != _profile.Id;
+        UseButton.IsEnabled = _profile is not null && !string.IsNullOrEmpty(game) && host.Profile?.Id != _profile.Id
+            && (game != NoGame.Code || _profile.IsFor(game)); // else it would count for the next game only
         CarText.Text = string.IsNullOrEmpty(car) ? "" : "Now: " + car;
 
         var scenes = host.Worker.Status.Scenes;
@@ -217,7 +219,7 @@ public partial class ProfilesPanel : UserControl
 
         // SimHub's current game stands first: a new custom game may not be in the list yet.
         var current = _host()?.Playing.Game;
-        var offered = _games.Where(g => !profile.IsFor(g.Code)).ToList();
+        var offered = _games.Where(g => !profile.IsFor(g.Code) && !g.Code.Equals(current, StringComparison.OrdinalIgnoreCase)).ToList();
         if (!string.IsNullOrEmpty(current) && !profile.IsFor(current))
         {
             offered.Insert(0, new GameOption(current!, NameOf(current!) + " (now)"));
@@ -363,16 +365,17 @@ public partial class ProfilesPanel : UserControl
     /// <summary>Adds a profile from the chosen template.</summary>
     /// <param name="sender">The button.</param>
     /// <param name="e">Not used.</param>
-    private void AddButton_Click(object sender, RoutedEventArgs e) => Add(TemplateBox.SelectedItem as RecordingProfile);
+    private void AddButton_Click(object sender, RoutedEventArgs e) => Add(TemplateBox.SelectedItem as RecordingProfile, _settings.AddFromTemplate);
 
     /// <summary>Adds a copy of the shown profile.</summary>
     /// <param name="sender">The button.</param>
     /// <param name="e">Not used.</param>
-    private void CopyButton_Click(object sender, RoutedEventArgs e) => Add(_profile);
+    private void CopyButton_Click(object sender, RoutedEventArgs e) => Add(_profile, _settings.Add);
 
     /// <summary>Adds a profile and shows it.</summary>
     /// <param name="template">What to start from.</param>
-    private void Add(RecordingProfile? template)
+    /// <param name="add">Adds it to the settings.</param>
+    private void Add(RecordingProfile? template, Func<RecordingProfile, RecordingProfile> add)
     {
         if (template is null)
         {
@@ -380,7 +383,7 @@ public partial class ProfilesPanel : UserControl
         }
 
         RecordingProfile? added = null;
-        _change(() => added = _settings.Add(template));
+        _change(() => added = add(template));
         ListProfiles(added);
     }
 

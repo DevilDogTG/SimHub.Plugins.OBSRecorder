@@ -18,7 +18,7 @@ public sealed record SceneNames(
 /// <summary>
 /// What the player is doing, as far as recording cares.
 /// </summary>
-/// <param name="GameOn">Whether a game with a profile runs.</param>
+/// <param name="GameOn">Whether a game with a profile runs, or none does and a profile is for that.</param>
 /// <param name="OnJob">Whether to record: a job, a race or whatever the profile's formula says.</param>
 /// <param name="Paused">Whether the game stands still: paused, in a menu or loading.</param>
 /// <param name="SenderOn">Whether the program that sends the picture runs; <see langword="true"/> when none is needed.</param>

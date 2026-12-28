@@ -37,6 +37,12 @@ What the worker brings about is still one wanted state.
   seconds; after that it is no, and the page says what is missing. A formula that names a value inside `isnull(value, default)`
   says itself what a missing one means.
 - **A switch of profile never ends a recording** when the new one wants to record too: the scene changes and the file goes on.
+- **No game running is a choice among a profile's games.** Such a profile is in use while SimHub sees no game's process, and from
+  there on it is treated like a game. Without one the plugin leaves OBS alone while no game runs, as 1.0.0 did. A game without a
+  profile is still a game, so nothing is recorded by surprise. Between a game and no game the recording does end, for three
+  seconds, because they are two things to watch; a profile that is for both keeps its file.
+- **Without a clock a recording starts once the game goes on,** 0.3 seconds later, so that it does not begin with the paused
+  scene. A profile with a clock starts as 1.0.0 did.
 - **Formulas are asked in SimHub's update**, as SimHub does with its own: its engine is not made for several threads.
 - **A formula cannot read files or the network.** SimHub's engine allows both unless told otherwise, and a profile may come from
   someone else.

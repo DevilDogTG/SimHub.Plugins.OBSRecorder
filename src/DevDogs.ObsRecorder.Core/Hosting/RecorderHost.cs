@@ -17,6 +17,7 @@ public sealed class RecorderHost : IDisposable
     private readonly IRecorderLog _log;
     private readonly ProfileTracker _tracker;
     private readonly ProfilePicks _picks;
+    private readonly NoGame _noGame = new();
     private readonly object _gate = new();
     private readonly Timer _timer;
     private volatile string? _process;
@@ -28,6 +29,7 @@ public sealed class RecorderHost : IDisposable
     // Guarded by _gate.
     private HostSettings _settings;
     private string? _game;
+    private string? _selected;
     private string? _gameThatRuns;
     private string? _car;
     private bool _started;
@@ -73,7 +75,7 @@ public sealed class RecorderHost : IDisposable
     /// <summary>Gets a value indicating whether that profile was picked, not chosen by the game.</summary>
     public bool IsPicked { get; private set; }
 
-    /// <summary>Gets SimHub's game and car, for the page.</summary>
+    /// <summary>Gets SimHub's game and car, for the page; the game is <see cref="NoGame.Code"/> while none runs and a profile is for that.</summary>
     public (string? Game, string? Car) Playing { get; private set; }
 
     /// <summary>Gets which formula of the profile in use has no answer, and why.</summary>
@@ -117,6 +119,12 @@ public sealed class RecorderHost : IDisposable
         SceneNames scenes;
         lock (_gate)
         {
+            _selected = look.Game;
+            if (_noGame.IsNow(look.ProcessRuns, now) && _settings.Profiles.Any(p => p.IsFor(NoGame.Code)))
+            {
+                look = new GameLook(NoGame.Code, true); // from here on a game like any other
+            }
+
             if (look.Game != _game)
             {
                 _game = look.Game;
@@ -183,7 +191,7 @@ public sealed class RecorderHost : IDisposable
         IsPicked = profile is not null && profile.Id == picked;
         if (profile?.Id != Profile?.Id)
         {
-            _log.Info($"{(_game is null or "" ? "No game" : _game)}: "
+            _log.Info($"{(_game is null or "" ? "No game" : _game == NoGame.Code ? "No game running" : _game)}: "
                 + (profile is null ? "no profile, nothing is recorded." : $"profile {profile.Name}{(IsPicked ? ", picked" : "")}."));
         }
 
@@ -191,7 +199,10 @@ public sealed class RecorderHost : IDisposable
         return profile;
     }
 
-    /// <summary>Picks what a choice gives, for SimHub's game.</summary>
+    /// <summary>
+    /// Picks what a choice gives, for SimHub's game. While none runs, a profile that is not for that time is picked for the game
+    /// SimHub has selected, and counts once it runs.
+    /// </summary>
     /// <param name="choice">Gives whether to go back to the automatic choice, or the profile.</param>
     private void Pick(Func<IReadOnlyList<RecordingProfile>, (bool Automatic, RecordingProfile? Profile)> choice)
     {
@@ -203,11 +214,23 @@ public sealed class RecorderHost : IDisposable
             }
 
             var (automatic, profile) = choice(_settings.Profiles);
-            if (automatic || profile is not null)
+            if (!automatic && profile is null)
+            {
+                return;
+            }
+
+            var forLater = game == NoGame.Code && profile?.IsFor(game) != true;
+            if (automatic || !forLater)
             {
                 _picks.Pick(game, profile?.Id);
-                Choose();
             }
+
+            if (forLater && _selected is { Length: > 0 } selected)
+            {
+                _picks.Pick(selected, profile?.Id);
+            }
+
+            Choose();
         }
     }
 

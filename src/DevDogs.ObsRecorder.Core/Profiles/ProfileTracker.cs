@@ -8,8 +8,8 @@ namespace DevDogs.ObsRecorder.Core.Profiles;
 /// <summary>
 /// One look at what SimHub says about the game.
 /// </summary>
-/// <param name="Game">SimHub's code of the selected game, for example <c>ETS2</c>.</param>
-/// <param name="ProcessRuns">Whether the game's process runs.</param>
+/// <param name="Game">SimHub's code of the selected game, for example <c>ETS2</c>, or <see cref="NoGame.Code"/>.</param>
+/// <param name="ProcessRuns">Whether the game's process runs; also <see langword="true"/> for <see cref="NoGame.Code"/>.</param>
 /// <param name="Car">SimHub's id of the car, if it has one.</param>
 public sealed record GameLook(
     string? Game,
@@ -40,6 +40,9 @@ public sealed class ProfileTracker
     /// <summary>The same for a profile without a clock, from when the game was found.</summary>
     public static readonly TimeSpan RecordSettlesWithoutClock = TimeSpan.FromSeconds(10);
 
+    /// <summary>What was recorded without a game and what is recorded in one are two files: this long nothing is recorded in between.</summary>
+    public static readonly TimeSpan FileGap = TimeSpan.FromSeconds(3);
+
     private readonly List<(Condition When, string Scene)> _rules = [];
     private Condition _record = new(Formula.None);
     private Condition _paused = new(Formula.None);
@@ -50,7 +53,9 @@ public sealed class ProfileTracker
     private DateTime? _runsSince;
     private DateTime? _firstAt;
     private DateTime? _firstMovedAt;
+    private DateTime? _nextFileFrom;
     private double? _clock;
+    private bool _noGame;
     private bool _toRecord;
     private bool _isPaused = true;
     private bool _known;
@@ -95,7 +100,7 @@ public sealed class ProfileTracker
         _firstAt ??= now;
         if (chosen is not null && (look.ProcessRuns || !GameIsOn(now)))
         {
-            Use(chosen, now);
+            Use(chosen, look.Game == NoGame.Code, now);
             if (look.ProcessRuns)
             {
                 _gameSeenAt = now;
@@ -103,8 +108,12 @@ public sealed class ProfileTracker
             }
         }
 
-        _toRecord = _record.Ask(formulas, now);
         _isPaused = IsPaused(formulas, now);
+
+        // A recording that started just before the game counts as going on would begin with the paused scene. With a clock it
+        // does, as in 1.0.0: there a job is often taken in a menu.
+        var goesOnSoon = _isPaused && _runsSince is not null && _clockName.Length == 0;
+        _toRecord = _record.Ask(formulas, now) && !(now < _nextFileFrom) && (_toRecord || !goesOnSoon);
         var gameOn = GameIsOn(now);
         HadTimeToFindGame = !Within(_firstAt, GameFoundBy, now);
         _known = _known || (gameOn ? RecordIsSaid(now) : _gameSeenAt is not null || HadTimeToFindGame);
@@ -127,18 +136,31 @@ public sealed class ProfileTracker
 
     /// <summary>
     /// Puts a profile into use. In a game it takes over from the one before: what was recorded goes on until its own formula
-    /// says no, a game that goes on is not taken for a paused one, and a formula both have keeps its answer.
+    /// says no, a game that goes on is not taken for a paused one, and a formula both have keeps its answer. Between a game and
+    /// no game it does not: what was recorded ends, unless one profile is for both.
     /// </summary>
     /// <param name="profile">The profile.</param>
+    /// <param name="noGame">Whether it is in use because no game runs.</param>
     /// <param name="now">The current time.</param>
-    private void Use(RecordingProfile profile, DateTime now)
+    private void Use(
+        RecordingProfile profile,
+        bool noGame,
+        DateTime now)
     {
+        var startsAnew = noGame != _noGame && profile.Id != Profile?.Id;
+        _noGame = noGame;
         if (ReferenceEquals(profile, Profile))
         {
             return;
         }
 
-        var takesOver = GameIsOn(now);
+        var goesOn = GameIsOn(now);
+        if (startsAnew && goesOn && _toRecord)
+        {
+            _nextFileFrom = now + FileGap;
+        }
+
+        var takesOver = goesOn && !startsAnew;
         if (profile.RecordWhen != _record.Formula)
         {
             _record = new Condition(profile.RecordWhen);
