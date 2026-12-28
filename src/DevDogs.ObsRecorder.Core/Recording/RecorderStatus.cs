@@ -18,6 +18,9 @@ public enum LinkState
 
     /// <summary>Connected.</summary>
     Connected,
+
+    /// <summary>The user turned the plugin off: there is no link, and OBS is left alone.</summary>
+    Off,
 }
 
 /// <summary>
@@ -26,10 +29,12 @@ public enum LinkState
 /// <param name="Endpoint">Where OBS is.</param>
 /// <param name="Scenes">Every scene the settings name, to say which of them OBS lacks.</param>
 /// <param name="WatchOnly">Whether to only log what would be done, and send OBS no command.</param>
+/// <param name="Enabled">Whether the plugin is on; when not, it ends its own recording and leaves OBS alone.</param>
 public sealed record RecorderOptions(
     ObsEndpoint Endpoint,
     SceneSet Scenes,
-    bool WatchOnly);
+    bool WatchOnly,
+    bool Enabled = true);
 
 /// <summary>
 /// A snapshot of the recorder, for the page and the SimHub properties.

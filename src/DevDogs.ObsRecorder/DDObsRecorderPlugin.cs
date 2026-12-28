@@ -108,7 +108,8 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
         this.AttachDelegate("Recording", () => host.Worker.Status.Recording == RecordingMode.Recording);
         this.AttachDelegate("RecordingPaused", () => host.Worker.Status.Recording == RecordingMode.Paused);
         this.AttachDelegate("Scene", () => host.Worker.Status.Scene ?? "");
-        this.AttachDelegate("Wanted", () => host.Worker.Status.Wanted.ToString());
+        this.AttachDelegate("Wanted", () => Settings.Enabled ? host.Worker.Status.Wanted.ToString() : "");
+        this.AttachDelegate("Enabled", () => Settings.Enabled);
         this.AttachDelegate("WatchOnly", () => host.Worker.Status.WatchOnly);
         this.AttachDelegate("Problem", () => Problem(host) ?? "");
         this.AttachDelegate("Profile", () => host.Profile?.Name ?? "");
@@ -117,7 +118,7 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
         AddButton("AutomaticProfile", () => host.Pick(null));
         SetProfileButtons();
         SimHub.Logging.Current.Info(
-            $"{PluginLog.Prefix}{InformationalVersion} loaded{(reused ? "; the recorder kept running" : "")}{(Settings.WatchOnly ? "; watch only" : "")}.");
+            $"{PluginLog.Prefix}{InformationalVersion} loaded{(reused ? "; the recorder kept running" : "")}{(Settings.Enabled ? "" : "; turned off")}{(Settings.WatchOnly ? "; watch only" : "")}.");
     }
 
     /// <summary>
@@ -179,6 +180,11 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
     private static string? Problem(RecorderHost host)
     {
         var status = host.Worker.Status;
+        if (status.Link == LinkState.Off)
+        {
+            return status.Problem;
+        }
+
         return status.LinkProblem
             ?? host.FormulaProblem
             ?? status.Trouble;

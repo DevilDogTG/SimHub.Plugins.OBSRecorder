@@ -60,6 +60,12 @@ If another plugin or SimHub rule controls the recording already, switch it off b
 **Two PCs:** if a program on the game PC sends the picture to the recording PC, switch on **Only while a program runs here** and
 enter its process name without `.exe`, for example `obs64`. Without that program the plugin goes to *Nothing to record*.
 
+## Off and on
+
+The switch on top of the page turns the plugin off and on; beside it stands how it is doing. **OFF** ends a recording that the
+plugin started, closes the link and leaves OBS alone. A recording that you started in OBS goes on. **ON** connects again: during a
+job that starts a new file. It stays as you left it when SimHub restarts.
+
 ## Profiles
 
 | Field | Meaning |
@@ -117,8 +123,9 @@ SimHub's log has both too.
 | `DDObsRecorderPlugin.Recording` | bool | OBS is recording, not paused |
 | `DDObsRecorderPlugin.RecordingPaused` | bool | OBS has a paused recording |
 | `DDObsRecorderPlugin.Scene` | text | OBS's scene |
-| `DDObsRecorderPlugin.Wanted` | text | What OBS should be doing, for example `Recording on Driving` |
+| `DDObsRecorderPlugin.Wanted` | text | What OBS should be doing, for example `Recording on Driving`; empty while the plugin is off |
 | `DDObsRecorderPlugin.Profile` | text | The profile in use; empty when the game has none |
+| `DDObsRecorderPlugin.Enabled` | bool | The plugin is on |
 | `DDObsRecorderPlugin.WatchOnly` | bool | *Watch only* is on |
 | `DDObsRecorderPlugin.Problem` | text | What is wrong; empty when all is well |
 

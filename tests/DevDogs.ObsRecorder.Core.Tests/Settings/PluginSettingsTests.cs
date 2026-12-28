@@ -126,4 +126,12 @@ public class PluginSettingsTests
         host.Profiles.Single().SceneRules[0].Scene.Should().BeEmpty();
         host.Profiles.Single().Games.Should().HaveCount(2);
     }
+
+    [Fact]
+    public void Enabled_NotInTheFileYet_IsOn() =>
+        JsonConvert.DeserializeObject<PluginSettings>("{\"WatchOnly\":false}")!.ToHost("").Options.Enabled.Should().BeTrue();
+
+    [Fact]
+    public void ToHost_TurnedOff_SaysSo() =>
+        new PluginSettings { Enabled = false }.ToHost("").Options.Enabled.Should().BeFalse();
 }

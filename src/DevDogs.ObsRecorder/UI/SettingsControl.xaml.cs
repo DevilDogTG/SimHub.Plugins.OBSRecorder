@@ -52,6 +52,8 @@ public partial class SettingsControl : UserControl
         StoppedSceneBox.Scene = settings.StoppedScene;
         StoppedSceneBox.Edited += (_, _) => _change(() => _settings.StoppedScene = StoppedSceneBox.Scene);
         Profiles.Attach(settings, change, host);
+        Header.IsOn = settings.Enabled;
+        Header.Turned += (_, _) => Turn(Header.IsOn);
         Binding.AddSourceUpdatedHandler(this, (_, _) => Changed());
         AddHandler(KeyDownEvent, new KeyEventHandler(CommitOnEnter));
         _timer.Tick += (_, _) => ShowStatus();
@@ -90,6 +92,14 @@ public partial class SettingsControl : UserControl
             + (drive.Paused ? ", paused" : "")
             + (drive.SenderOn ? "" : "; the program that sends the picture is closed");
 
+    /// <summary>Turns the plugin off or on.</summary>
+    /// <param name="on">Whether it is to be on.</param>
+    private void Turn(bool on)
+    {
+        _change(() => _settings.Enabled = on);
+        ShowStatus();
+    }
+
     /// <summary>Puts a change into effect.</summary>
     private void Changed()
     {
@@ -107,6 +117,8 @@ public partial class SettingsControl : UserControl
 
         var status = host.Worker.Status;
         var problem = _problem(host);
+        var off = !_settings.Enabled;
+        Header.ShowStatus(HeaderStatus.Of(status, _settings.Enabled), problem);
         Profiles.Refresh();
         StoppedSceneBox.Offer(status.Scenes);
 
@@ -115,15 +127,18 @@ public partial class SettingsControl : UserControl
         LinkText.Text = status.Link switch
         {
             LinkState.Connected => "Connected, OBS " + status.ObsVersion,
+            LinkState.Off => "None, the plugin is off",
             LinkState.NotSetUp => "Not set up: enter the PC that runs OBS below",
             _ => "Not connected, trying again",
         };
         GameText.Text = Describe(host.Drive);
-        WantedText.Text = status.Wanted is { Active: false, Known: false }
+        WantedText.Text = off
+            ? "Left alone while the plugin is off"
+            : status.Wanted is { Active: false, Known: false }
             ? "Left as it is until the game is found"
             : Describe(status.Wanted.Recording, status.Wanted.Scene);
         ObsText.Text = status.Recording is { } recording ? Describe(recording, status.Scene ?? "?") : "Unknown";
-        var watching = status.WatchOnly ? Visibility.Visible : Visibility.Collapsed;
+        var watching = When(status.WatchOnly && !off);
         WatchLabel.Visibility = watching;
         WatchText.Visibility = watching;
         WatchText.Text = $"OBS did the same: {status.Matches}, something else: {status.Differences} (details in SimHub's log)";

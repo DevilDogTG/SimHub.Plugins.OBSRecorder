@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:DevDogs.ObsRecorder.UI"
              xmlns:styles="clr-namespace:SimHub.Plugins.Styles;assembly=SimHub.Plugins">
-  <!-- Laid out like the other DevDogs pages: SimHub's own controls, a version line and update notice on top, foldable
+  <!-- Laid out like the other DevDogs pages: SimHub's own controls, the header and update notice on top, foldable
        sections, every row's label in a 248 px column. Every change applies at once, but for the connection: OBS can only
        judge address, port and password together, so they have one button. -->
   <UserControl.Resources>
@@ -40,9 +40,8 @@
   </UserControl.Resources>
 
   <DockPanel Margin="20">
-    <!-- No title of its own: SimHub's page title names the page. -->
     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-      <TextBlock x:Name="VersionText" Opacity="0.7" />
+      <local:HeaderBar x:Name="Header" />
       <Border x:Name="UpdateBar" Visibility="Collapsed" Style="{StaticResource UpdateBarFrame}">
         <DockPanel>
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">

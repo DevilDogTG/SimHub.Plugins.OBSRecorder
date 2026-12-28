@@ -49,6 +49,10 @@ Option B, with these rules:
 **Amended 2026-12-28 (ADR-0005):** the wanted state comes from the profile in use, not from truck logic. Where this text says job,
 read: what the profile records.
 
+**Added 2026-12-28, turning it off:** the page has a switch. Off, the worker ends the plugin's own recording, since nobody else
+would, and closes the link; the scene and other recordings stay as they are. When OBS is out of reach it tries once and then says
+that the recording may still run. Turned on again it goes by what is wanted at that moment, and without a game it leaves OBS alone.
+
 **Watch only** runs all of this but sends nothing: it logs the wanted state and, three seconds later, whether OBS is there. It
 is on in a new installation.
 

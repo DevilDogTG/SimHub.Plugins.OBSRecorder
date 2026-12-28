@@ -229,6 +229,7 @@ public sealed class ConnectionForm(
         (LinkState.Connected, _) => Accepted(),
         (LinkState.Away, ObsFailure.WrongPassword) => new FormNote("OBS does not accept the saved password. Click Change and enter it again.", NoteTone.Bad),
         (LinkState.Away, _) => new FormNote("Saved. There is no link to OBS right now; STATUS says why.", NoteTone.Warning),
+        (LinkState.Off, _) => new FormNote("Saved. Turn the plugin on to connect.", NoteTone.Plain),
         _ => new FormNote("Saved.", NoteTone.Plain),
     };
 }

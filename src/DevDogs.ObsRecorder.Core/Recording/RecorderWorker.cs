@@ -213,12 +213,22 @@ public sealed class RecorderWorker : IDisposable
     private async Task RunAsync()
     {
         var failures = 0;
+        var unreached = false;
         while (!_stop.IsCancellationRequested)
         {
             _hurry = false; // before the settings are read: a call after this counts for the next wait
             var (options, version) = CurrentOptions();
+            unreached &= !options.Enabled;
             try
             {
+                if (!options.Enabled && (_own is null || options.WatchOnly || unreached))
+                {
+                    await StayOffAsync(unreached).ConfigureAwait(false);
+                    unreached = false;
+                    failures = 0;
+                    continue;
+                }
+
                 if (options.Endpoint.Host.Trim().Length == 0)
                 {
                     SetStatus(s => s with
@@ -255,6 +265,11 @@ public sealed class RecorderWorker : IDisposable
             {
                 // Any failure ends this link only; the worker itself must go on for as long as SimHub runs.
                 LinkLost(ex);
+                if (!options.Enabled)
+                {
+                    unreached = true; // turned off means off: no more tries to end the recording
+                    continue;
+                }
             }
 
             try
@@ -268,6 +283,41 @@ public sealed class RecorderWorker : IDisposable
         }
 
         _remember(_own); // with the length last seen, so the next run knows it again
+    }
+
+    /// <summary>Leaves OBS alone, without a link, until the plugin is turned on again.</summary>
+    /// <param name="unreached">Whether its own recording could not be ended because OBS was out of reach.</param>
+    /// <returns>A task that completes when it is on.</returns>
+    private async Task StayOffAsync(bool unreached)
+    {
+        const string mayRun = "The plugin was turned off while OBS was out of reach: its recording may still run there.";
+        if (unreached)
+        {
+            _log.Warn(mayRun);
+        }
+
+        _log.Info("Turned off: OBS is left alone.");
+        SetStatus(s => s with
+        {
+            Link = LinkState.Off,
+            LinkProblem = null,
+            LinkFailure = null,
+            Problem = unreached ? mayRun : null,
+            Scene = null,
+            Recording = null,
+            PauseStuck = false,
+            NotOwn = false,
+        });
+        while (!CurrentOptions().Options.Enabled)
+        {
+            await _wake.WaitAsync(Timeout.InfiniteTimeSpan, _stop.Token).ConfigureAwait(false);
+        }
+
+        _heldOffJob = null; // turning it on asks for the recording again
+        _settledVersion = CurrentWanted().Version; // a game that closed meanwhile is no reason to change OBS now
+        _lastLinkProblem = null;
+        _log.Info("Turned on.");
+        SetStatus(s => s with { Link = LinkState.Away, Problem = null });
     }
 
     /// <summary>Notes that there is no link; the same problem is logged once, not on every try.</summary>
@@ -328,7 +378,7 @@ public sealed class RecorderWorker : IDisposable
     /// <param name="connection">The connection.</param>
     /// <param name="options">The settings it was made with.</param>
     /// <param name="optionsVersion">Their version.</param>
-    /// <returns>A task that completes when the settings have changed.</returns>
+    /// <returns>A task that completes when the settings have changed, or the plugin is off and has nothing left to end.</returns>
     /// <exception cref="ObsException">The connection ended.</exception>
     private async Task ServeAsync(
         ObsConnection connection,
@@ -360,6 +410,11 @@ public sealed class RecorderWorker : IDisposable
             }
 
             TakeChanges(options.WatchOnly);
+            if (!options.Enabled && _own is null)
+            {
+                return;
+            }
+
             var (wanted, version) = CurrentWanted();
             if (_due || version != _settledVersion)
             {
@@ -734,7 +789,7 @@ public sealed class RecorderWorker : IDisposable
         while (DateTime.UtcNow < end)
         {
             await _wake.WaitAsync(Longer(end - DateTime.UtcNow), _stop.Token).ConfigureAwait(false);
-            if (connection.Closed.IsCompleted || CurrentWanted().Version != version)
+            if (connection.Closed.IsCompleted || CurrentWanted().Version != version || !CurrentOptions().Options.Enabled)
             {
                 return;
             }
@@ -781,13 +836,13 @@ public sealed class RecorderWorker : IDisposable
         }
     }
 
-    /// <summary>The wanted state in effect.</summary>
+    /// <summary>The wanted state in effect. While the plugin is off that is no recording, on the scene OBS has.</summary>
     /// <returns>The state and its version.</returns>
     private (WantedState Wanted, int Version) CurrentWanted()
     {
         lock (_gate)
         {
-            return (_wanted, _wantedVersion);
+            return (_options.Enabled ? _wanted : new WantedState(false, null, RecordingMode.Off), _wantedVersion);
         }
     }
 

@@ -14,7 +14,9 @@ All notable changes to this project are documented here. The format follows
 - **Buttons to switch profiles while you play:** next, previous, one for each profile, and one that lets the game choose again.
   The recording goes on in the same file when the new profile records too. Each profile says whether it stays after that.
 - **Scenes are chosen from OBS's own list** while it is connected.
-- **Property** `Profile`: the profile in use.
+- **OFF and ON on top of the page,** with how the plugin is doing beside it. Off ends a recording that the plugin started and
+  leaves OBS alone until you turn it on again.
+- **Properties** `Profile`, the profile in use, and `Enabled`.
 
 ### Changed
 - **Your settings become the profile *Trucks*,** with the same scenes and the same behaviour.

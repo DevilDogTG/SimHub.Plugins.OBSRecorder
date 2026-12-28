@@ -51,10 +51,10 @@ public partial class SettingsControl
         }
     }
 
-    /// <summary>Fills the version line, the block's title and the channel box; called once, from the constructor.</summary>
+    /// <summary>Shows the version, fills the block's title and the channel box; called once, from the constructor.</summary>
     private void InitializeUpdates()
     {
-        VersionText.Text = "Version " + _updates.Version;
+        Header.ShowVersion(_updates.Version);
         UpdatesBlock.Title = "OBS Recorder " + _updates.Version;
         UpdateChannelBox.ItemsSource = _channelOptions;
     }

@@ -47,6 +47,9 @@ public sealed class PluginSettings
     /// <summary>Gets or sets the scene for when there is nothing to record.</summary>
     public string StoppedScene { get; set; } = "Stopped";
 
+    /// <summary>Gets or sets a value indicating whether the plugin is on. Off, it has no link to OBS and leaves it alone.</summary>
+    public bool Enabled { get; set; } = true;
+
     /// <summary>Gets or sets a value indicating whether the plugin only logs what it would do.</summary>
     public bool WatchOnly { get; set; } = true;
 
@@ -129,7 +132,7 @@ public sealed class PluginSettings
         var profiles = Profiles.Select(p => p.Copy()).ToList();
         var scenes = new SceneSet(profiles.SelectMany(p => p.SceneNames()).Append(StoppedScene));
         return new HostSettings(
-            new RecorderOptions(new ObsEndpoint(Host.Trim(), Port, password), scenes, WatchOnly),
+            new RecorderOptions(new ObsEndpoint(Host.Trim(), Port, password), scenes, WatchOnly, Enabled),
             RequiredProcess(),
             profiles,
             StoppedScene);

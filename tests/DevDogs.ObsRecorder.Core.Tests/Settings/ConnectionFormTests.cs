@@ -244,6 +244,7 @@ public sealed class ConnectionFormTests : IDisposable
 
     [Theory]
     [InlineData(LinkState.Connected, null, "Saved. OBS accepted the password.", NoteTone.Good)]
+    [InlineData(LinkState.Off, null, "Saved. Turn the plugin on to connect.", NoteTone.Plain)]
     [InlineData(LinkState.Away, ObsFailure.WrongPassword, "OBS does not accept the saved password. Click Change and enter it again.", NoteTone.Bad)]
     [InlineData(LinkState.Away, ObsFailure.Unreachable, "Saved. There is no link to OBS right now; STATUS says why.", NoteTone.Warning)]
     [InlineData(LinkState.Away, null, "Saved. There is no link to OBS right now; STATUS says why.", NoteTone.Warning)]
