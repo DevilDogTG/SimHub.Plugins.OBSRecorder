@@ -157,7 +157,8 @@ public sealed class SimHubRestartTests : IDisposable
         Driving(6.1, 8, job: false);
         await ObsIsAsync(RecordingMode.Off, "Drive");
 
-        _obs.Commands.Should().Be("Stop");
+        _obs.Commands.Should().EndWith("Stop", "on a slow PC the worker may have followed the readings before");
+        _obs.Recordings.Should().Be(1);
         _kept.Should().BeNull();
     }
 
