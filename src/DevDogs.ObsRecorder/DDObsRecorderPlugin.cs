@@ -82,10 +82,13 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
     {
         RemoveUpdateLeftovers();
         Settings = this.ReadCommonSettings(SettingsKey, () => new PluginSettings());
-        if (Settings.Upgrade())
+        var upgrade = Settings.Upgrade();
+        if (upgrade != SettingsUpgrade.None)
         {
             this.SaveCommonSettings(SettingsKey, Settings);
-            SimHub.Logging.Current.Info($"{PluginLog.Prefix}The settings are now a profile, {Settings.Profiles[0].Name}, and Watch only is on.");
+            SimHub.Logging.Current.Info(PluginLog.Prefix + (upgrade == SettingsUpgrade.Profile
+                ? $"The settings are now a profile, {Settings.Profiles[0].Name}, and Watch only is on."
+                : "The profiles now have conditions with actions; they do the same as before."));
         }
 
         var settings = HostSettings();
@@ -137,7 +140,7 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
 
         _lastRead = tick;
         host.Observe(
-            new GameLook(data.GameName, data.RunningGameProcessDetected, data.NewData?.CarId),
+            new GameLook(data.GameName, data.RunningGameProcessDetected),
             _formulas,
             DateTime.UtcNow);
     }

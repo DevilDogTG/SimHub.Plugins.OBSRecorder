@@ -64,7 +64,7 @@ public sealed class RecorderHostTests : IDisposable
         Drive(host, null).Recording.Should().Be(RecordingMode.Off);
 
         host.FormulaProblem.Should().Be(
-            "Profile Trucks, Record when: SimHub has no value for DDTruckPlugin.Job.InProgress. Is the plugin or game that provides it running?");
+            "Profile Trucks, condition On a job: SimHub has no value for DDTruckPlugin.Job.InProgress. Is the plugin or game that provides it running?");
     }
 
     [Fact]

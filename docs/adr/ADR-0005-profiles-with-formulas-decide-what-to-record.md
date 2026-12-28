@@ -1,7 +1,7 @@
 # ADR-0005: Profiles with formulas decide what to record
 
 **Date:** 2026-12-28
-**Status:** accepted
+**Status:** accepted; how a profile says it is now ADR-0006
 **Deciders:** DevilDogTG (project owner)
 
 ## Context
@@ -25,12 +25,11 @@ and set up on the page instead of in code.
 - **Cons:** The page, and later import and export, are the plugin's own work.
 
 ## Decision
-Option C. A profile says for which games (and which car) it is, when to record, when that is paused, and which scene to show.
+Option C. A profile says for which games it is, when to record, when that is paused, and which scene to show.
 What the worker brings about is still one wanted state.
 
 - **Only SimHub's telemetry counts.** The plugin has no logic for a game. What a game lacks, another plugin adds as a property.
-- **Who chooses:** the profile that the user picked for this game, else one for the game and car, else one for the game, else
-  none. Without a profile nothing is recorded. Each profile says whether a pick stays or ends with the game.
+- **Who chooses:** the profile that the user picked for this game, else the first one for the game, else none. Without a profile nothing is recorded. Each profile says whether a pick stays or ends with the game.
 - **A formula has three answers: yes, no and not known.** SimHub's engine takes a value that does not exist as empty, so *not on
   a job* and *Truck Simulator is not loaded yet* look the same, and a recording would be cut at every plugin reload. So the
   plugin first looks whether the values that a formula names exist. While the answer is not known the last one counts for ten

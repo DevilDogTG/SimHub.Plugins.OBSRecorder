@@ -9,8 +9,6 @@ namespace DevDogs.ObsRecorder.UI;
 /// </summary>
 internal sealed class PageTable : Border
 {
-    private static readonly Brush Line = Shade(0x30);
-    private static readonly Brush HeaderFill = Shade(0x14);
     private readonly Grid _grid = new();
     private readonly string[] _headers;
 
@@ -32,6 +30,12 @@ internal sealed class PageTable : Border
         Child = _grid;
         Clear();
     }
+
+    /// <summary>Gets the colour of its lines.</summary>
+    internal static Brush Line { get; } = Shade(0x30);
+
+    /// <summary>Gets what is behind its header.</summary>
+    internal static Brush HeaderFill { get; } = Shade(0x14);
 
     /// <summary>Takes all rows out; the header stays.</summary>
     public void Clear()

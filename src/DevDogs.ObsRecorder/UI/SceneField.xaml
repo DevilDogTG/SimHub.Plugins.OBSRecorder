@@ -4,7 +4,6 @@
   <!-- An OBS scene: OBS's own list while it is connected, and a text field for when it is not. -->
   <StackPanel Orientation="Horizontal">
     <ComboBox x:Name="Field" Width="200" IsEditable="True" IsTextSearchCaseSensitive="True" VerticalAlignment="Center"
-              ToolTip="Leave it empty to keep the scene that OBS has."
               DropDownClosed="Field_DropDownClosed" LostKeyboardFocus="Field_LostKeyboardFocus" KeyDown="Field_KeyDown" />
     <TextBlock x:Name="NoteText" Margin="12,0,0,0" VerticalAlignment="Center" />
   </StackPanel>

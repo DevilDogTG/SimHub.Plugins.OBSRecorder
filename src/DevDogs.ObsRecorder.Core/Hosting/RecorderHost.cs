@@ -23,15 +23,18 @@ public sealed class RecorderHost : IDisposable
     private volatile string? _process;
     private volatile bool _processRuns;
     private volatile RecordingProfile? _shown;
-    private volatile ProfileReadout? _readout;
+    private volatile IReadOnlyList<ConditionReadout>? _readout;
     private int _looking;
+
+    // Used in Observe only.
+    private readonly ConditionList _shownConditions = new();
+    private RecordingProfile? _readShown;
 
     // Guarded by _gate.
     private HostSettings _settings;
     private string? _game;
     private string? _selected;
     private string? _gameThatRuns;
-    private string? _car;
     private bool _started;
 
     /// <summary>
@@ -75,14 +78,14 @@ public sealed class RecorderHost : IDisposable
     /// <summary>Gets a value indicating whether that profile was picked, not chosen by the game.</summary>
     public bool IsPicked { get; private set; }
 
-    /// <summary>Gets SimHub's game and car, for the page; the game is <see cref="NoGame.Code"/> while none runs and a profile is for that.</summary>
-    public (string? Game, string? Car) Playing { get; private set; }
+    /// <summary>Gets SimHub's game, for the page; <see cref="NoGame.Code"/> while none runs and a profile is for that.</summary>
+    public string? Playing { get; private set; }
 
-    /// <summary>Gets which formula of the profile in use has no answer, and why.</summary>
+    /// <summary>Gets which condition of the profile in use has no answer, and why.</summary>
     public string? FormulaProblem { get; private set; }
 
-    /// <summary>Gets what the formulas of the profile given to <see cref="Show"/> say.</summary>
-    public ProfileReadout? Readout => _readout;
+    /// <summary>Gets how the conditions of the profile given to <see cref="Show"/> stand.</summary>
+    public IReadOnlyList<ConditionReadout>? Readout => _readout;
 
     /// <summary>
     /// Takes new settings.
@@ -125,26 +128,17 @@ public sealed class RecorderHost : IDisposable
                 look = new GameLook(NoGame.Code, true); // from here on a game like any other
             }
 
-            if (look.Game != _game)
-            {
-                _game = look.Game;
-                _car = null;
-            }
-
-            _car = string.IsNullOrEmpty(look.Car) ? _car : look.Car; // gone in a menu; still the same car after it
+            _game = look.Game;
             var chosen = Choose();
             Drive = _tracker.Update(look, chosen, formulas, _process is null || _processRuns, now);
             FormulaProblem = _tracker.Problem;
-            Playing = (_game, _car);
-            scenes = new SceneNames(
-                Named(_tracker.Scene),
-                Named(_tracker.Profile?.PausedScene),
-                Named(_settings.StoppedScene));
+            Playing = _game;
+            scenes = new SceneNames(_tracker.Scene, Named(_settings.StoppedScene));
             ForgetPicks(look, chosen);
         }
 
         Worker.Observe(Drive, scenes);
-        _readout = _shown is { } shown ? ProfileReadout.Of(shown, formulas) : null;
+        ReadShown(formulas, now);
     }
 
     /// <summary>
@@ -161,7 +155,7 @@ public sealed class RecorderHost : IDisposable
     public void PickNext(int step) => Pick(profiles => (false, ProfileChooser.Step(profiles, _game, Choose(), step)));
 
     /// <summary>
-    /// Asks a profile's formulas from now on, in use or not, for the page that shows it.
+    /// Asks a profile's conditions from now on, in use or not, for the page that shows it.
     /// </summary>
     /// <param name="profile">A copy of the profile; <see langword="null"/> ends it.</param>
     public void Show(RecordingProfile? profile)
@@ -177,6 +171,32 @@ public sealed class RecorderHost : IDisposable
         Worker.Dispose();
     }
 
+    /// <summary>Asks the conditions of the profile that the page shows. A change on the page keeps how the others stand.</summary>
+    /// <param name="formulas">SimHub's formula engine.</param>
+    /// <param name="now">The current time.</param>
+    private void ReadShown(IFormulas formulas, DateTime now)
+    {
+        if (_shown is not { } shown)
+        {
+            _readShown = null;
+            _readout = null;
+            return;
+        }
+
+        if (!ReferenceEquals(shown, _readShown))
+        {
+            _shownConditions.Use(
+                shown.Conditions,
+                takesOver: false,
+                records: false,
+                now);
+            _readShown = shown;
+        }
+
+        _shownConditions.Look(formulas, now);
+        _readout = _shownConditions.Read(formulas);
+    }
+
     /// <summary>A scene as entered; <see langword="null"/> when none was, which leaves OBS's as it is.</summary>
     /// <param name="scene">The scene.</param>
     /// <returns>Its name, or <see langword="null"/>.</returns>
@@ -187,7 +207,7 @@ public sealed class RecorderHost : IDisposable
     private RecordingProfile? Choose()
     {
         var picked = _picks.For(_game);
-        var profile = ProfileChooser.Choose(_settings.Profiles, _game, _car, picked);
+        var profile = ProfileChooser.Choose(_settings.Profiles, _game, picked);
         IsPicked = profile is not null && profile.Id == picked;
         if (profile?.Id != Profile?.Id)
         {
@@ -249,7 +269,6 @@ public sealed class RecorderHost : IDisposable
         if (_gameThatRuns is { } before && before != running)
         {
             _picks.Closed(before, _settings.Profiles);
-            _car = null;
         }
 
         _gameThatRuns = running;

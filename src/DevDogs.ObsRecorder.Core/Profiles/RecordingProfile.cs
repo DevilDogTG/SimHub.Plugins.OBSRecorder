@@ -6,26 +6,7 @@ using Newtonsoft.Json;
 namespace DevDogs.ObsRecorder.Core.Profiles;
 
 /// <summary>
-/// Another scene than the usual one, for as long as a formula says yes.
-/// </summary>
-public sealed class SceneRule
-{
-    /// <summary>Gets or sets when the scene is shown.</summary>
-    [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)] // else Json.NET fills the shared Formula.None
-    public Formula When { get; set; } = Formula.None;
-
-    /// <summary>Gets or sets the scene. Without one the rule is not used, so a template can bring an example.</summary>
-    public string Scene { get; set; } = "";
-
-    /// <summary>
-    /// Whether the rule is complete.
-    /// </summary>
-    /// <returns><see langword="true"/> when it has a formula and a scene.</returns>
-    public bool IsUsed() => !When.IsEmpty && Scene.Trim().Length > 0;
-}
-
-/// <summary>
-/// What to record in a game and which scenes to show, as the user set it up (docs/adr/ADR-0005). SimHub stores it, so
+/// What to record in a game and which scenes to show, as the user set it up (docs/adr/ADR-0005, ADR-0006). SimHub stores it, so
 /// renaming a property loses what the user had set.
 /// </summary>
 public sealed class RecordingProfile
@@ -42,31 +23,38 @@ public sealed class RecordingProfile
     /// <summary>Gets or sets SimHub's codes of the games it is for, and <see cref="NoGame.Code"/>. Without one only a button picks it.</summary>
     public List<string> Games { get; set; } = [];
 
-    /// <summary>Gets or sets SimHub's id of the only car it is for; empty for every car.</summary>
-    public string Car { get; set; } = "";
-
-    /// <summary>Gets or sets when to record. One file runs for as long as this says yes.</summary>
-    [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)] // else Json.NET fills the shared Formula.None
-    public Formula RecordWhen { get; set; } = Formula.None;
-
-    /// <summary>Gets or sets when the game is paused.</summary>
-    [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)] // else Json.NET fills the shared Formula.None
-    public Formula PausedWhen { get; set; } = Formula.None;
-
-    /// <summary>Gets or sets a SimHub property that moves while the game goes on: while it stands still the game is paused. May be empty.</summary>
-    public string Clock { get; set; } = "";
-
-    /// <summary>Gets or sets the usual scene. Without one OBS's scene is left as it is, here and below.</summary>
-    public string Scene { get; set; } = "";
-
-    /// <summary>Gets or sets the scene while the game is paused.</summary>
-    public string PausedScene { get; set; } = "";
-
-    /// <summary>Gets or sets other scenes than the usual one; the first that says yes is shown.</summary>
-    public List<SceneRule> SceneRules { get; set; } = [];
+    /// <summary>
+    /// Gets or sets its conditions, the most important first. The last one, <see cref="ProfileCondition.Always"/>, is for what no
+    /// other decides.
+    /// </summary>
+    public List<ProfileCondition> Conditions { get; set; } = [];
 
     /// <summary>Gets or sets a value indicating whether it stays in use for the game after a button picked it; when not, only until the game closes.</summary>
     public bool StaysAfterButton { get; set; } = true;
+
+    /// <summary>Gets or sets what 1.1.0-dev.1 to dev.4 saved instead of conditions. Read, and never written again.</summary>
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    internal Formula? RecordWhen { get; set; }
+
+    /// <summary>Gets or sets when the game was paused; see <see cref="RecordWhen"/>.</summary>
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    internal Formula? PausedWhen { get; set; }
+
+    /// <summary>Gets or sets the property that stood still while the game was paused; see <see cref="RecordWhen"/>.</summary>
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    internal string? Clock { get; set; }
+
+    /// <summary>Gets or sets the usual scene; see <see cref="RecordWhen"/>.</summary>
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    internal string? Scene { get; set; }
+
+    /// <summary>Gets or sets the scene while the game was paused; see <see cref="RecordWhen"/>.</summary>
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    internal string? PausedScene { get; set; }
+
+    /// <summary>Gets or sets the additional scenes; see <see cref="RecordWhen"/>.</summary>
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    internal List<OldSceneRule>? SceneRules { get; set; }
 
     /// <summary>
     /// Whether it is for a game.
@@ -83,7 +71,7 @@ public sealed class RecordingProfile
     {
         var copy = (RecordingProfile)MemberwiseClone();
         copy.Games = [.. Games];
-        copy.SceneRules = [.. SceneRules.Select(r => new SceneRule { When = r.When, Scene = r.Scene })];
+        copy.Conditions = [.. Conditions.Select(c => c.Copy())];
         return copy;
     }
 
@@ -92,29 +80,86 @@ public sealed class RecordingProfile
     /// </summary>
     /// <returns>Their names as entered.</returns>
     public IEnumerable<string> SceneNames() =>
-        new[] { Scene, PausedScene }.Concat(SceneRules.Where(r => r.IsUsed()).Select(r => r.Scene));
+        Conditions.Where(c => c.IsUsed()).Select(c => c.Says(ActionTypes.Scene)).Where(s => s is not null).Select(s => s!);
 
-    /// <summary>Fills in what a file edited by hand may lack.</summary>
-    internal void FillGaps()
+    /// <summary>
+    /// Fills in what a file edited by hand may lack, and turns what an earlier test build saved into conditions.
+    /// </summary>
+    /// <returns><see langword="true"/> when there was something to turn.</returns>
+    internal bool FillGaps()
     {
         Id = string.IsNullOrEmpty(Id) ? NewId() : Id;
         Name ??= "";
-        Car ??= "";
-        Clock ??= "";
-        Scene ??= "";
-        PausedScene ??= "";
         Games = [.. (Games ?? []).Where(g => !string.IsNullOrWhiteSpace(g))];
-        RecordWhen = Filled(RecordWhen);
-        PausedWhen = Filled(PausedWhen);
-        SceneRules = [.. (SceneRules ?? []).Where(r => r is not null).Select(r => new SceneRule { When = Filled(r.When), Scene = r.Scene ?? "" })];
+        var isOld = RecordWhen is not null || PausedWhen is not null || SceneRules is not null || Clock is not null || Scene is not null || PausedScene is not null;
+        Conditions = [.. (Conditions ?? []).Where(c => c is not null)];
+        if (isOld && Conditions.Count == 0)
+        {
+            Conditions = FromOldFields();
+        }
+
+        (RecordWhen, PausedWhen, Clock, Scene, PausedScene, SceneRules) = (null, null, null, null, null, null);
+        Conditions.ForEach(c => c.FillGaps());
+        var last = Conditions.FirstOrDefault(c => c.Always) ?? ProfileTemplates.Otherwise();
+        Conditions.RemoveAll(c => c.Always);
+        Conditions.Add(last);
+        return isOld;
     }
 
     /// <summary>An id that no other profile has.</summary>
     /// <returns>The id.</returns>
     internal static string NewId() => Guid.NewGuid().ToString("N");
 
-    /// <summary>A formula that has a text.</summary>
-    /// <param name="formula">The formula as read.</param>
-    /// <returns>The formula, or the one that says nothing.</returns>
-    private static Formula Filled(Formula? formula) => formula?.Text is null ? Formula.None : formula;
+    /// <summary>
+    /// The conditions that do what the fields of the earlier test builds did: a pause came before the additional scenes, those
+    /// before the usual one.
+    /// </summary>
+    /// <returns>The conditions.</returns>
+    private List<ProfileCondition> FromOldFields()
+    {
+        var conditions = new List<ProfileCondition>();
+        var (paused, record, clock) = (Formula.Filled(PausedWhen), Formula.Filled(RecordWhen), Clock?.Trim() ?? "");
+        if (!paused.IsEmpty || clock.Length > 0)
+        {
+            conditions.Add(new ProfileCondition { Name = NameOf(paused, "Paused"), When = paused, StandsStill = clock }
+                .With(ActionTypes.Recording, ActionTypes.Pause)
+                .With(ActionTypes.Scene, PausedScene ?? ""));
+        }
+
+        foreach (var rule in (SceneRules ?? []).Where(r => r is not null))
+        {
+            var (when, scene) = (Formula.Filled(rule.When), rule.Scene?.Trim() ?? "");
+            conditions.Add(new ProfileCondition { Name = NameOf(when, scene.Length > 0 ? scene : "Another scene"), When = when }
+                .With(ActionTypes.Scene, scene));
+        }
+
+        if (!record.IsEmpty)
+        {
+            conditions.Add(new ProfileCondition { Name = NameOf(record, "To be recorded"), When = record }
+                .With(ActionTypes.Recording, ActionTypes.Record));
+        }
+
+        conditions.Add(ProfileTemplates.Otherwise().With(ActionTypes.Scene, Scene ?? ""));
+        return conditions;
+    }
+
+    /// <summary>The name a template gives a condition with this formula.</summary>
+    /// <param name="formula">The formula.</param>
+    /// <param name="other">The name when no template has it.</param>
+    /// <returns>The name.</returns>
+    private static string NameOf(Formula formula, string other) => formula.IsEmpty
+        ? other
+        : ProfileTemplates.All.SelectMany(t => t.Conditions).FirstOrDefault(c => c.When == formula)?.Name ?? other;
+
+    /// <summary>
+    /// An additional scene of the earlier test builds.
+    /// </summary>
+    internal sealed class OldSceneRule
+    {
+        /// <summary>Gets or sets when it was shown.</summary>
+        public Formula? When { get; set; }
+
+        /// <summary>Gets or sets the scene.</summary>
+        public string? Scene { get; set; }
+    }
 }

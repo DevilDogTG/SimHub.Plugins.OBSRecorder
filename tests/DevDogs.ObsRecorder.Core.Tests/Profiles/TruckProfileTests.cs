@@ -31,7 +31,7 @@ public class TruckProfileTests
             _formulas.Values[value.Key] = value.Value;
         }
 
-        var profile = ProfileChooser.Choose(_profiles, game, null, null);
+        var profile = ProfileChooser.Choose(_profiles, game, null);
         return _tracker.Update(new GameLook(game, process), profile, _formulas, sender ?? true, _start.AddSeconds(seconds));
     }
 

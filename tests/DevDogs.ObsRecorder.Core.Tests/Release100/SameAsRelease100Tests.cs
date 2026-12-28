@@ -55,10 +55,10 @@ public class SameAsRelease100Tests
                 }
 
                 var after = tracker.Update(
-                    new GameLook(game, runs), ProfileChooser.Choose(profiles, game, null, null), formulas, sender, now);
+                    new GameLook(game, runs), ProfileChooser.Choose(profiles, game, null), formulas, sender, now);
 
-                var wanted = WantedState.From(before, TruckGame.Scenes);
-                WantedState.From(after, new SceneNames(tracker.Scene, "Pause", "Stop")).Should().Be(wanted, "seed {0}, look {1}", seed, look);
+                var wanted = WantedState.From(before, TruckGame.Scenes(before));
+                WantedState.From(after, new SceneNames(tracker.Scene, "Stop")).Should().Be(wanted, "seed {0}, look {1}", seed, look);
                 (after.GameOn && after.OnJob).Should().Be(before.GameOn && before.OnJob, "seed {0}, look {1}", seed, look);
                 (tracker.Problem is null).Should().Be(!before.GameOn || old.JobKnown, "seed {0}, look {1}", seed, look);
                 recording += wanted.Recording == RecordingMode.Recording ? 1 : 0;

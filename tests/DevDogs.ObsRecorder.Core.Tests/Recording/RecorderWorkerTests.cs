@@ -390,7 +390,7 @@ public sealed class RecorderWorkerTests : IDisposable
         _obs.Scenes.Add("End");
 
         worker.Configure(TruckGame.Options(_obs.Endpoint) with { Scenes = new SceneSet(["Drive", "Pause", "End"]) });
-        worker.Observe(_noGame, TruckGame.Scenes with { Stopped = "End" });
+        worker.Observe(_noGame, TruckGame.Scenes(_noGame) with { Stopped = "End" });
 
         worker.Status.Wanted.Scene.Should().Be("End");
         await UntilAsync(() => _obs.Connections == 2);
@@ -407,7 +407,7 @@ public sealed class RecorderWorkerTests : IDisposable
         _obs.Scenes.Add("Road");
 
         worker.Configure(TruckGame.Options(_obs.Endpoint) with { Scenes = new SceneSet(["Road", "Pause", "Stop"]) });
-        worker.Observe(_onJob, TruckGame.Scenes with { Driving = "Road" });
+        worker.Observe(_onJob, TruckGame.Scenes(_onJob) with { Playing = "Road" });
 
         await ObsIsAsync(RecordingMode.Recording, "Road");
         _obs.Recordings.Should().Be(1);
@@ -438,7 +438,7 @@ public sealed class RecorderWorkerTests : IDisposable
         worker.Observe(_onJob);
         await ObsIsAsync(RecordingMode.Recording, "Drive");
 
-        worker.Observe(_onJob, TruckGame.Scenes with { Driving = "Track" });
+        worker.Observe(_onJob, TruckGame.Scenes(_onJob) with { Playing = "Track" });
         await ObsIsAsync(RecordingMode.Recording, "Track");
 
         _obs.Commands.Should().Be("Drive, Start, Track");

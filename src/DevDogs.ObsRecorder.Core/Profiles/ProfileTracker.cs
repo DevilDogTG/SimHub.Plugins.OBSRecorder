@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using DevDogs.ObsRecorder.Core.Recording;
 
 namespace DevDogs.ObsRecorder.Core.Profiles;
@@ -10,11 +8,7 @@ namespace DevDogs.ObsRecorder.Core.Profiles;
 /// </summary>
 /// <param name="Game">SimHub's code of the selected game, for example <c>ETS2</c>, or <see cref="NoGame.Code"/>.</param>
 /// <param name="ProcessRuns">Whether the game's process runs; also <see langword="true"/> for <see cref="NoGame.Code"/>.</param>
-/// <param name="Car">SimHub's id of the car, if it has one.</param>
-public sealed record GameLook(
-    string? Game,
-    bool ProcessRuns,
-    string? Car = null);
+public sealed record GameLook(string? Game, bool ProcessRuns);
 
 /// <summary>
 /// Turns a profile and SimHub's data into a steady <see cref="DriveState"/>: short gaps while SimHub reloads its plugins do
@@ -43,21 +37,14 @@ public sealed class ProfileTracker
     /// <summary>What was recorded without a game and what is recorded in one are two files: this long nothing is recorded in between.</summary>
     public static readonly TimeSpan FileGap = TimeSpan.FromSeconds(3);
 
-    private readonly List<(Condition When, string Scene)> _rules = [];
-    private Condition _record = new(Formula.None);
-    private Condition _paused = new(Formula.None);
-    private string _clockName = "";
+    private readonly ConditionList _conditions = new();
     private DateTime? _gameSeenAt;
     private DateTime? _gameFoundAt;
-    private DateTime? _clockMovedAt;
-    private DateTime? _runsSince;
     private DateTime? _firstAt;
     private DateTime? _firstMovedAt;
     private DateTime? _nextFileFrom;
-    private double? _clock;
     private bool _noGame;
     private bool _toRecord;
-    private bool _isPaused = true;
     private bool _known;
 
     /// <summary>
@@ -72,13 +59,13 @@ public sealed class ProfileTracker
     /// <summary>Gets the profile in use; the last one while no game with a profile runs.</summary>
     public RecordingProfile? Profile { get; private set; }
 
-    /// <summary>Gets the scene while the game goes on; <see langword="null"/> leaves OBS's as it is.</summary>
+    /// <summary>Gets the scene while a game with a profile runs; <see langword="null"/> leaves OBS's as it is.</summary>
     public string? Scene { get; private set; }
 
     /// <summary>Gets a value indicating whether SimHub has had time to find a game that runs.</summary>
     public bool HadTimeToFindGame { get; private set; }
 
-    /// <summary>Gets which of the profile's formulas has no answer, and why; <see langword="null"/> when all have one.</summary>
+    /// <summary>Gets which of the profile's conditions has no answer, and why; <see langword="null"/> when all have one.</summary>
     public string? Problem { get; private set; }
 
     /// <summary>
@@ -108,18 +95,19 @@ public sealed class ProfileTracker
             }
         }
 
-        _isPaused = IsPaused(formulas, now);
+        _conditions.Look(formulas, now);
+        _firstMovedAt ??= _conditions.ClockMoved ? now : null;
 
         // A recording that started just before the game counts as going on would begin with the paused scene. With a clock it
         // does, as in 1.0.0: there a job is often taken in a menu.
-        var goesOnSoon = _isPaused && _runsSince is not null && _clockName.Length == 0;
-        _toRecord = _record.Ask(formulas, now) && !(now < _nextFileFrom) && (_toRecord || !goesOnSoon);
+        var goesOnSoon = _conditions.GoesOnSoon && !_conditions.HasClock;
+        _toRecord = _conditions.Records && !(now < _nextFileFrom) && (_toRecord || !goesOnSoon);
         var gameOn = GameIsOn(now);
         HadTimeToFindGame = !Within(_firstAt, GameFoundBy, now);
         _known = _known || (gameOn ? RecordIsSaid(now) : _gameSeenAt is not null || HadTimeToFindGame);
-        Scene = SceneNow(formulas, now);
-        Problem = gameOn ? FindProblem() : null;
-        return new DriveState(gameOn, _known ? _toRecord : gameOn, _isPaused, senderRuns, _known);
+        Scene = _conditions.Scene(_known);
+        Problem = gameOn && _conditions.FindProblem() is { } problem ? $"Profile {Profile?.Name}, {problem}" : null;
+        return new DriveState(gameOn, _known ? _toRecord : gameOn, _conditions.IsPaused, senderRuns, _known);
     }
 
     /// <summary>Whether something happened no longer ago than a span.</summary>
@@ -135,8 +123,8 @@ public sealed class ProfileTracker
     private bool GameIsOn(DateTime now) => Within(_gameSeenAt, GameGoneAfter, now);
 
     /// <summary>
-    /// Puts a profile into use. In a game it takes over from the one before: what was recorded goes on until its own formula
-    /// says no, a game that goes on is not taken for a paused one, and a formula both have keeps its answer. Between a game and
+    /// Puts a profile into use. In a game it takes over from the one before: what was recorded goes on until its own conditions
+    /// say no, a game that goes on is not taken for a paused one, and a condition both have keeps how it stands. Between a game and
     /// no game it does not: what was recorded ends, unless one profile is for both.
     /// </summary>
     /// <param name="profile">The profile.</param>
@@ -160,33 +148,7 @@ public sealed class ProfileTracker
             _nextFileFrom = now + FileGap;
         }
 
-        var takesOver = goesOn && !startsAnew;
-        if (profile.RecordWhen != _record.Formula)
-        {
-            _record = new Condition(profile.RecordWhen);
-            if (takesOver)
-            {
-                _record.StartFrom(_toRecord, now);
-            }
-        }
-
-        if (profile.PausedWhen != _paused.Formula)
-        {
-            _paused = new Condition(profile.PausedWhen);
-        }
-
-        if (profile.Clock.Trim() != _clockName)
-        {
-            _clockName = profile.Clock.Trim();
-            _clock = null;
-            _clockMovedAt = takesOver && !_isPaused ? now : null;
-        }
-
-        var before = _rules.ToList();
-        _rules.Clear();
-        _rules.AddRange(profile.SceneRules.Where(r => r.IsUsed()).Select(r => (
-            before.Select(b => b.When).FirstOrDefault(c => c.Formula == r.When) ?? new Condition(r.When),
-            r.Scene.Trim())));
+        _conditions.Use(profile.Conditions, goesOn && !startsAnew, _toRecord, now);
         Profile = profile;
     }
 
@@ -196,79 +158,7 @@ public sealed class ProfileTracker
     /// </summary>
     /// <param name="now">The time of the look.</param>
     /// <returns><see langword="true"/> when it does.</returns>
-    private bool RecordIsSaid(DateTime now) => _toRecord || (_clockName.Length > 0
+    private bool RecordIsSaid(DateTime now) => _toRecord || (_conditions.HasClock
         ? _firstMovedAt is { } moved && now - moved >= RecordSettles
         : _gameFoundAt is { } found && now - found >= RecordSettlesWithoutClock);
-
-    /// <summary>
-    /// The scene while the game goes on. After a SimHub start in a recording, the formulas for other scenes may not know yet:
-    /// OBS then keeps the scene it has.
-    /// </summary>
-    /// <param name="formulas">SimHub's formula engine.</param>
-    /// <param name="now">The time of the look.</param>
-    /// <returns>The scene, or <see langword="null"/> to leave it.</returns>
-    private string? SceneNow(IFormulas formulas, DateTime now)
-    {
-        string? other = null;
-        foreach (var (when, scene) in _rules)
-        {
-            if (when.Ask(formulas, now))
-            {
-                other ??= scene;
-            }
-        }
-
-        return !_known && _rules.Count > 0 ? null : other ?? Profile?.Scene;
-    }
-
-    /// <summary>Finds the first formula without an answer.</summary>
-    /// <returns>Its name on the page and why, or <see langword="null"/>.</returns>
-    private string? FindProblem()
-    {
-        var all = new[] { ("Record when", _record), ("Paused when", _paused) }.Concat(_rules.Select(r => ("Scene " + r.Scene, r.When)));
-        return all.Where(c => c.Item2.Problem is not null).Select(c => $"Profile {Profile?.Name}, {c.Item1}: {c.Item2.Problem}").FirstOrDefault();
-    }
-
-    /// <summary>
-    /// Whether the game is paused: the profile's formula says so, or its clock stands still, which also covers a game that is
-    /// loading or not connected.
-    /// </summary>
-    /// <param name="formulas">SimHub's formula engine.</param>
-    /// <param name="now">The time of the look.</param>
-    /// <returns><see langword="true"/> when it is, or went on only just now.</returns>
-    private bool IsPaused(IFormulas formulas, DateTime now)
-    {
-        var standsStill = _clockName.Length > 0 && StandsStill(SimHubValue.Number(formulas.Read(_clockName)), now);
-        if (_paused.Ask(formulas, now) || standsStill)
-        {
-            _runsSince = null;
-            return true;
-        }
-
-        _runsSince ??= now;
-        return now - _runsSince < ResumeAfter;
-    }
-
-    /// <summary>
-    /// Whether the game's clock stands still. Until it was seen to move the game counts as paused; any change counts as a
-    /// move, a lower value after a game switch too.
-    /// </summary>
-    /// <param name="clock">The clock.</param>
-    /// <param name="now">The current time.</param>
-    /// <returns><see langword="true"/> when it stands still.</returns>
-    private bool StandsStill(double? clock, DateTime now)
-    {
-        if (clock is > 0 && _clock is null)
-        {
-            _clock = clock;
-        }
-        else if (clock is > 0 && clock != _clock)
-        {
-            _clock = clock;
-            _clockMovedAt = now;
-            _firstMovedAt ??= now;
-        }
-
-        return !Within(_clockMovedAt, PauseAfter, now);
-    }
 }

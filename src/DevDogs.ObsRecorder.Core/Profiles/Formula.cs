@@ -45,4 +45,9 @@ public sealed record Formula(
             : _property.Matches(_defaulted.Replace(_literal.Replace(Text, "''"), "isnull(0")).Cast<Match>().Select(m => m.Groups[1].Value);
         return names.Distinct(StringComparer.Ordinal).ToList();
     }
+
+    /// <summary>A formula that has a text.</summary>
+    /// <param name="formula">The formula as read from a file.</param>
+    /// <returns>The formula, or the one that says nothing.</returns>
+    internal static Formula Filled(Formula? formula) => formula?.Text is null ? None : formula;
 }

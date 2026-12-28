@@ -12,7 +12,8 @@ using SimHub.Plugins.OutputPlugins.Dash.WPFUI;
 namespace DevDogs.ObsRecorder.UI;
 
 /// <summary>
-/// Edits a formula, as text or in SimHub's own formula editor, and shows its answer.
+/// Edits a formula, as text or in SimHub's own formula editor. It does not grow while one types: the buttons below would move
+/// away under the mouse.
 /// </summary>
 public partial class FormulaField : UserControl
 {
@@ -20,7 +21,6 @@ public partial class FormulaField : UserControl
     private Formula _formula = Formula.None;
     private object? _expression;
     private bool _filling;
-    private bool _isCompact;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="FormulaField"/> class.
@@ -50,43 +50,6 @@ public partial class FormulaField : UserControl
         {
             _formula = value;
             Fill();
-        }
-    }
-
-    /// <summary>
-    /// Makes it one line high, for a row of a table, which says elsewhere what the formula says. It does not grow while one types:
-    /// the buttons would move away under the mouse. The whole formula is in its tooltip and in SimHub's editor.
-    /// </summary>
-    internal void MakeCompact()
-    {
-        Place.Margin = default;
-        Field.TextWrapping = TextWrapping.NoWrap;
-        Field.Height = 28;
-        Field.Padding = new Thickness(4, 0, 4, 0);
-        Field.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
-        NowText.Visibility = Visibility.Collapsed;
-        PickerPlace.VerticalAlignment = VerticalAlignment.Center;
-        _isCompact = true;
-        Fill();
-    }
-
-    /// <summary>
-    /// Shows what the formula says.
-    /// </summary>
-    /// <param name="answer">The answer; <see langword="null"/> while it is not known.</param>
-    internal void ShowAnswer(FormulaAnswer? answer)
-    {
-        NowText.Text = _formula.IsEmpty || answer is null
-            ? ""
-            : answer.Problem ?? "Now: " + Say(answer);
-        NowText.Opacity = answer?.Problem is null ? 0.7 : 1;
-        if (answer?.Problem is null)
-        {
-            NowText.ClearValue(ForegroundProperty);
-        }
-        else
-        {
-            NowText.Foreground = PageColors.Warning;
         }
     }
 
@@ -143,7 +106,7 @@ public partial class FormulaField : UserControl
         try
         {
             Field.Text = _formula.Text;
-            Field.ToolTip = _isCompact && !_formula.IsEmpty ? _formula.Text : _formula.JavaScript ? "JavaScript" : null;
+            Field.ToolTip = _formula.IsEmpty ? null : _formula.Text;
             if (_expression is not null)
             {
                 FillExpression();
@@ -177,7 +140,6 @@ public partial class FormulaField : UserControl
         }
 
         Formula = formula;
-        ShowAnswer(null);
         Edited?.Invoke(this, EventArgs.Empty);
     }
 

@@ -8,13 +8,13 @@ formulas. One for jobs in Euro Truck Simulator 2 and American Truck Simulator is
 
 SimHub's game chooses the profile, and the profile says what OBS should be doing. With the *Trucks* profile:
 
-| You are | Scene | Recording |
+| You are | Scene of | Recording |
 |---|---|---|
-| driving on a job | Scene | on |
-| on a job, paused, in a menu or loading | Scene while paused | paused |
-| driving without a job | Scene | off |
-| paused without a job | Scene while paused | off |
-| not in a game with a profile | Nothing to record | off |
+| driving on a job | *Otherwise* | on |
+| on a job, paused, in a menu or loading | *Paused or loading* | paused |
+| driving without a job | *Otherwise* | off |
+| paused without a job | *Paused or loading* | off |
+| not in a game with a profile | *Nothing to record* | off |
 
 - **It corrects itself.** When OBS was closed, restarted or out of reach, the plugin connects again and brings it to what it
   should be doing. SimHub never waits for OBS.
@@ -50,7 +50,7 @@ SimHub's game chooses the profile, and the profile says what OBS should be doing
    password, and click **Save and connect**. The plugin asks OBS first: with a wrong password nothing is saved and the line below
    says so. When OBS is closed they are saved and checked later. To change them, click **Change**; an empty password keeps the
    saved one.
-3. Under **PROFILES**, choose the scenes of *Trucks*, or add a profile for another game and say when it records. The scene lists
+3. Under **PROFILES**, choose the scenes of *Trucks* in its conditions, or add a profile for another game and say when it records. The scene lists
    hold OBS's own scenes while it is connected. *Nothing to record*, the scene for when the game closes, is under **OBS**.
 4. **Watch only** is on in a new installation: the plugin sends OBS nothing. Play a little and look at **OBS should be** on the
    page. When that is right, switch **Watch only** off.
@@ -68,50 +68,61 @@ job that starts a new file. It stays as you left it when SimHub restarts.
 
 ## Profiles
 
-| Field | Meaning |
-|---|---|
-| Games | SimHub's games that this profile is for, and *No game running*. |
-| Only with this car | SimHub's id of a car. Such a profile goes before one without a car. |
-| Record when | A formula. One file runs for as long as it says yes. Empty: never. |
-| Paused when | A formula. The recording pauses and goes on in the same file. |
-| Paused while this stands still | A property that moves while the game goes on, for example its clock. |
-| Scene, Scene while paused | Empty: OBS keeps the scene it has. |
-| Additional scenes | A table: each row has a formula and a scene, shown instead of *Scene* while the formula says yes. The first row that says yes wins; the arrows change the order. |
-| After a button picked it | Stay with this profile for the game, next time too, or let the game choose again when it closes. |
+A profile has a name, the games it is for (SimHub's games, and *No game running*), and a list of **conditions**. A condition is a
+formula and what OBS should do while it says yes. For example:
 
-- **Formulas are SimHub's own** (NCalc or JavaScript), typed or made in SimHub's editor with the button beside the field. The line
-  below says what the formula answers right now.
+| | Condition | While | Actions |
+|---|---|---|---|
+| 1 | Paused | `[DataCorePlugin.GamePaused]` | Recording: *Pause*, Scene: *Break* |
+| 2 | Fined | the amount of the fine has just changed, for 5 s | Scene: *Fine* |
+| 3 | On a job | `[DDTruckPlugin.Job.InProgress]` | Recording: *Record* |
+| | Otherwise | | Scene: *Road* |
+
+- **Several can be active at once.** Recording and scene are decided apart: for each, the uppermost active condition with such an
+  action decides. The arrows change the order. *Otherwise* is always active and always the last.
+- **It is no script.** Nothing is sent when a condition begins or ends: the list says what OBS should be doing right now, and the
+  plugin sees to it. So there is no condition for *resume* or *stop*. When *Paused* ends, *On a job* counts again and the recording
+  goes on; when that ends too, it stops.
+- **Recording** can be *Record*, *Pause* or *Do not record*. *Pause* counts only while a condition below it wants to record.
+- **for ... s** makes a condition active for that long each time its formula begins to say yes, whatever it says after that. Empty: for
+  as long as it says yes.
+- **or while this stands still**, for a condition that pauses: a property that moves while the game goes on, for example its clock.
+- **The dots:** green is active, or in effect; grey is not. Yellow is a formula that does not work or a scene that OBS does not have. Hold
+  the mouse over one to read more.
+- **After a button picked it:** stay with this profile for the game, next time too, or let the game choose again when it closes.
+- **Formulas are SimHub's own** (NCalc or JavaScript), typed or made in SimHub's editor with the button beside the field.
 - **A value that SimHub does not have is not a no.** While a plugin reloads the last answer counts for ten seconds; after that
-  nothing is recorded and the page says which value is missing. `isnull([value], false)` says yourself what a missing one means.
+  the condition is not active and the page says which value is missing. `isnull([value], false)` says yourself what a missing one means.
 - **Formulas cannot read files or the network.**
-- **Templates are examples to change:** choose one under *New one from a template* and click **Add**. Each has a row under
-  *Additional scenes* that is not used until you choose a scene for it. In *Trucks* that is a scene for cars,
-  `[DDTruckPlugin.SteeringLock.VehicleClass] = 'Car'`. *New profile* is empty.
+- **Templates are examples to change:** choose one under *New one from a template* and click **Add**. Conditions in it whose scene is
+  empty do nothing until you choose one; in *Trucks* those are *Fined* and *Driving a car*. *New profile* is empty.
 - **Two profiles for one game**, for example for left-hand and right-hand drive: click **Copy**, change the scene, and switch
-  with a button. The recording goes on in the same file when both want to record, and only the scene changes.
+  with a button. The recording goes on in the same file when both want to record, and only the scene changes. Without a button the
+  upper one in the list is used.
 
 ### Example: a scene for five seconds
 
-`changed(5000, ...)` says yes for 5000 milliseconds after a value has changed. A row under *Additional scenes* with this formula shows its
-scene for five seconds after a fine in the truck games; put it above rows that say yes for longer:
-`[DataCorePlugin.GameRawData.GamePlay.FinedEvent.Amount] > 0 && changed(5000, [DataCorePlugin.GameRawData.GamePlay.FinedEvent.Amount])`.
-A second fine of the same amount is not seen, because the value stays the same.
+*Fined* in the *Trucks* template: **for** 5 s, and the formula
+`changed(1000, isnull([DataCorePlugin.GameRawData.GamePlay.FinedEvent.Amount], 0)) && isnull([DataCorePlugin.GameRawData.GamePlay.FinedEvent.Amount], 0) > 0`.
+`changed(1000, ...)` says yes for a second after a value has changed. Put it first in the formula: SimHub does not ask the second half
+while the first says no, and `changed` then misses the first change. A second fine of the same amount is not seen, because the value
+stays the same.
 
 ### Example: Assetto Corsa
 
-| You are | Scene | Recording |
+| You are | Active | Recording |
 |---|---|---|
-| on the track | Scene | on |
-| on the track, paused | Scene while paused | paused |
-| in a replay, or the game is loading | Scene while paused | off |
+| on the track | *On the track* | on |
+| on the track, paused | *Paused or not on the track*, *On the track* | paused |
+| in a replay, or the game is loading | *Paused or not on the track* | off |
 
 Each time on the track is one file. Leaving the session or watching the replay ends it.
 
-- **Races only:** put `[DataCorePlugin.GameRunning] && [DataCorePlugin.GameData.SessionTypeName] = 'RACE'` in *Record when*. The
+- **Races only:** put `[DataCorePlugin.GameRunning] && [DataCorePlugin.GameData.SessionTypeName] = 'RACE'` in *On the track*. The
   other names are `PRACTICE`, `QUALIFY`, `HOTLAP`, `TIME_ATTACK`, `DRIFT` and `DRAG`.
-- **Another scene for right-hand-drive cars:** SimHub does not say where the steering wheel is, so the row under *Additional scenes*
-  names the cars: `in(isnull([DataCorePlugin.GameData.CarId], ''), 'ks_toyota_ae86', 'ks_toyota_supra_mkiv')`. Put in your own; the
-  page shows the id of the car you drive beside *Only with this car*. Or make a copy of the profile and switch with a button.
+- **Another scene for right-hand-drive cars:** SimHub does not say where the steering wheel is, so *Right-hand-drive car* names the
+  cars: `in(isnull([DataCorePlugin.GameData.CarId], ''), 'ks_toyota_ae86', 'ks_toyota_supra_mkiv')`. Put in your own; SimHub shows the
+  id of the car you drive under *Available properties*. Or make a copy of the profile and switch with a button.
 
 ### Example: No game running
 
@@ -119,8 +130,8 @@ It is in use while SimHub sees no game: from half a minute after SimHub's start,
 profile is still a game. As it comes it shows your *Nothing to record* scene and records nothing.
 
 - **Record a program that is no game:** with [DevDogs System Info](https://github.com/DevilDogTG/SimHub.Plugins.SystemInfo), add
-  the program's process name to its watched processes, for example `notepad`, and put the same name in *Record when* in place of
-  `myprogram`: `isnull([DDSystemInfoPlugin.Process.notepad.Running], false)`.
+  the program's process name to its watched processes, for example `notepad`, and put the same name in *My program runs* in place
+  of `myprogram`: `isnull([DDSystemInfoPlugin.Process.notepad.Running], false)`.
 - **Another way:** add the program to SimHub as a custom game and give it a profile of its own.
 - **Files:** what is recorded without a game ends when a game starts, and the other way round, so each has its own file. Only a
   profile that is for both goes on in the same one.

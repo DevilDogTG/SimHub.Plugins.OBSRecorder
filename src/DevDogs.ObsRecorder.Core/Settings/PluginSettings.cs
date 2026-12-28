@@ -9,6 +9,21 @@ using DevDogs.ObsRecorder.Core.Updates;
 namespace DevDogs.ObsRecorder.Core.Settings;
 
 /// <summary>
+/// What reading settings of an earlier version changed.
+/// </summary>
+public enum SettingsUpgrade
+{
+    /// <summary>Nothing.</summary>
+    None,
+
+    /// <summary>Those of 1.0.0 became a profile, and Watch only is on.</summary>
+    Profile,
+
+    /// <summary>Profiles of an earlier test build got conditions.</summary>
+    Conditions,
+}
+
+/// <summary>
 /// The user's settings, as SimHub stores them. Renaming a property loses what the user had set.
 /// </summary>
 public sealed class PluginSettings
@@ -88,26 +103,27 @@ public sealed class PluginSettings
 
     /// <summary>
     /// Brings settings as read, or new ones, to their present form. Those of 1.0.0, which knew the truck games only, become the
-    /// profile for them with the same scenes, and Watch only is switched on once, so that the user can compare first.
+    /// profile for them with the same scenes, and Watch only is switched on once, so that the user can compare first. Profiles of
+    /// 1.1.0's first test builds become ones with conditions that do the same.
     /// </summary>
-    /// <returns><see langword="true"/> when they had to be changed and should be saved.</returns>
-    public bool Upgrade()
+    /// <returns>What had to be changed; the settings should be saved then.</returns>
+    public SettingsUpgrade Upgrade()
     {
         Profiles = [.. (Profiles ?? []).Where(p => p is not null)];
         Picks = [.. (Picks ?? []).Where(p => p is { Game: not null, Profile: not null })];
-        Profiles.ForEach(p => p.FillGaps());
+        var old = Profiles.Count(p => p.FillGaps()); // each of them, so not Any
         if (Form >= WithProfiles)
         {
-            return false;
+            return old > 0 ? SettingsUpgrade.Conditions : SettingsUpgrade.None;
         }
 
         var trucks = ProfileTemplates.Trucks();
-        trucks.Scene = DrivingScene;
-        trucks.PausedScene = PausedScene;
+        trucks.Conditions.First(c => c.Pauses).With(ActionTypes.Scene, PausedScene);
+        trucks.Conditions.Last().With(ActionTypes.Scene, DrivingScene);
         Add(trucks);
         WatchOnly = true;
         Form = WithProfiles;
-        return true;
+        return SettingsUpgrade.Profile;
     }
 
     /// <summary>
@@ -134,7 +150,11 @@ public sealed class PluginSettings
     public RecordingProfile AddFromTemplate(RecordingProfile template)
     {
         var profile = Add(template);
-        profile.Scene = profile.IsFor(NoGame.Code) ? StoppedScene : profile.Scene;
+        if (profile.IsFor(NoGame.Code))
+        {
+            profile.Conditions.Last().With(ActionTypes.Scene, StoppedScene);
+        }
+
         return profile;
     }
 

@@ -22,6 +22,9 @@ public partial class SceneField : UserControl
     /// <summary>Raised when the user has changed the scene.</summary>
     public event EventHandler? Edited;
 
+    /// <summary>Gets or sets what it says beside an empty field.</summary>
+    internal string EmptyNote { get; set; } = "Empty: OBS keeps its scene";
+
     /// <summary>Gets a value indicating whether OBS has no scene of that name.</summary>
     internal bool IsMissing => _scene.Trim().Length > 0 && _offered?.Contains(_scene.Trim()) == false;
 
@@ -35,13 +38,6 @@ public partial class SceneField : UserControl
             Field.Text = value;
             ShowNote();
         }
-    }
-
-    /// <summary>Takes the note beside it away, for a row of a table, which says elsewhere how it stands.</summary>
-    internal void MakeCompact()
-    {
-        Field.ToolTip = null;
-        NoteText.Visibility = System.Windows.Visibility.Collapsed;
     }
 
     /// <summary>
@@ -65,7 +61,7 @@ public partial class SceneField : UserControl
     private void ShowNote()
     {
         var missing = IsMissing;
-        NoteText.Text = missing ? "OBS has no scene of that name" : _scene.Trim().Length == 0 ? "Empty: OBS keeps its scene" : "";
+        NoteText.Text = missing ? "OBS has no scene of that name" : _scene.Trim().Length == 0 ? EmptyNote : "";
         NoteText.Opacity = missing ? 1 : 0.7;
         if (missing)
         {

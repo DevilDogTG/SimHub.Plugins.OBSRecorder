@@ -13,7 +13,7 @@ using Xunit;
 namespace DevDogs.ObsRecorder.Core.Tests.Hosting;
 
 /// <summary>
-/// Which profile is in use: by the game, the car and the buttons.
+/// Which profile is in use: by the game and the buttons.
 /// </summary>
 public sealed class ProfileSwitchTests : IDisposable
 {
@@ -23,7 +23,7 @@ public sealed class ProfileSwitchTests : IDisposable
         Make(1, "Left", ["ETS2"]),
         Make(2, "Right", ["ETS2"], stays: false),
         Make(3, "Race", ["AC"]),
-        Make(4, "Race in a GT", ["AC"], "gt3"),
+        Make(4, "Race again", ["AC"]),
         Make(5, "Anywhere", []),
     ];
 
@@ -33,15 +33,13 @@ public sealed class ProfileSwitchTests : IDisposable
 
     public void Dispose() => _host?.Dispose();
 
-    private static RecordingProfile Make(int number, string name, List<string> games, string car = "", bool stays = true) => new()
+    private static RecordingProfile Make(int number, string name, List<string> games, bool stays = true) => new()
     {
         Id = "id" + number,
         Number = number,
         Name = name,
         Games = games,
-        Car = car,
-        RecordWhen = new Formula("[On]"),
-        Scene = name,
+        Conditions = [Conditions.When("[On]", ActionTypes.Record), Conditions.Otherwise(name)],
         StaysAfterButton = stays,
     };
 
@@ -60,47 +58,35 @@ public sealed class ProfileSwitchTests : IDisposable
     }
 
     /// <summary>Some seconds in a game, or beside one that does not run.</summary>
-    private string? Play(string? game, double seconds = 1, bool runs = true, string? car = null)
+    private string? Play(string? game, double seconds = 1, bool runs = true)
     {
         _formulas.Values["On"] = true;
         for (var i = 0; i <= seconds * 10; i++)
         {
             _now = _now.AddSeconds(0.1);
-            _host!.Observe(new GameLook(game, runs, car), _formulas, _now);
+            _host!.Observe(new GameLook(game, runs), _formulas, _now);
         }
 
         return _host!.Profile?.Name;
     }
 
     [Theory]
-    [InlineData("ETS2", null, "Left")]
-    [InlineData("ets2", null, "Left")]
-    [InlineData("AC", null, "Race")]
-    [InlineData("AC", "gt3", "Race in a GT")]
-    [InlineData("AC", "f1", "Race")]
-    [InlineData("FH6", null, null)]
-    [InlineData("", null, null)]
-    [InlineData(null, null, null)]
-    public void Observe_GameAndCar_ChooseTheProfile(string? game, string? car, string? name)
+    [InlineData("ETS2", "Left")]
+    [InlineData("ets2", "Left")]
+    [InlineData("AC", "Race")]
+    [InlineData("FH6", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void Observe_Game_ChoosesTheFirstProfileForIt(string? game, string? name)
     {
         Start();
 
-        Play(game, car: car).Should().Be(name);
+        Play(game).Should().Be(name);
 
         _host!.Drive.GameOn.Should().Be(name is not null);
         _host.Worker.Status.Wanted.Should().Be(name is null
             ? new WantedState(false, "Stop", RecordingMode.Off)
             : new WantedState(true, name, RecordingMode.Recording));
-    }
-
-    [Fact]
-    public void Observe_CarGoneInAMenu_KeepsItsProfile()
-    {
-        Start();
-        Play("AC", car: "gt3");
-
-        Play("AC", car: "").Should().Be("Race in a GT");
-        Play("AC", car: "f1").Should().Be("Race");
     }
 
     [Fact]
@@ -236,7 +222,9 @@ public sealed class ProfileSwitchTests : IDisposable
         host.Show(_profiles[2]);
         Play("ETS2");
 
-        host.Readout!.Record.Yes.Should().BeTrue();
+        host.Readout!.Select(c => c.IsActive).Should().Equal(true, true);
+        host.Readout!.SelectMany(c => c.InEffect).Should().Equal(true, true);
+        host.Readout![0].Answer.Yes.Should().BeTrue();
         host.Show(null);
         Play("ETS2");
 

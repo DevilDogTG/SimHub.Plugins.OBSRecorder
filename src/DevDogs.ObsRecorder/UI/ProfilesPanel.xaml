@@ -78,62 +78,32 @@
           <RowDefinition Height="40" />
           <RowDefinition Height="Auto" MinHeight="40" />
           <RowDefinition Height="40" />
-          <RowDefinition Height="Auto" />
-          <RowDefinition Height="Auto" />
-          <RowDefinition Height="40" />
-          <RowDefinition Height="40" />
-          <RowDefinition Height="40" />
-          <RowDefinition Height="40" />
-          <RowDefinition Height="Auto" />
-          <RowDefinition Height="40" />
           <RowDefinition Height="Auto" MinHeight="40" />
+          <RowDefinition Height="40" />
+          <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <TextBlock Style="{StaticResource Label}" Text="Name" />
         <TextBox x:Name="NameField" Grid.Column="1" Style="{StaticResource Field}" LostFocus="Text_Commit" KeyDown="Text_KeyDown" />
 
         <TextBlock Grid.Row="1" Style="{StaticResource TopLabel}" Text="Games"
-                   ToolTip="For a program that is not a game: add it to SimHub as a custom game, or choose No game running and name the program in Record when." />
+                   ToolTip="For a program that is not a game: add it to SimHub as a custom game, or choose No game running and name the program in a condition." />
         <StackPanel Grid.Row="1" Grid.Column="1" x:Name="GamesPlace" Margin="0,0,0,8" />
 
-        <TextBlock Grid.Row="2" Style="{StaticResource Label}" Text="Only with this car" ToolTip="SimHub's id of the car. Empty: every car." />
-        <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
-          <TextBox x:Name="CarField" Style="{StaticResource Field}" LostFocus="Text_Commit" KeyDown="Text_KeyDown" />
-          <TextBlock x:Name="CarText" Style="{StaticResource Beside}" />
-        </StackPanel>
-
-        <TextBlock Grid.Row="3" Style="{StaticResource TopLabel}" Text="Record when" ToolTip="One file runs for as long as this says yes. Empty: never." />
-        <local:FormulaField x:Name="RecordField" Grid.Row="3" Grid.Column="1" />
-
-        <TextBlock Grid.Row="4" Style="{StaticResource TopLabel}" Text="Paused when" ToolTip="The recording pauses and goes on in the same file." />
-        <local:FormulaField x:Name="PausedField" Grid.Row="4" Grid.Column="1" />
-
-        <TextBlock Grid.Row="5" Style="{StaticResource Label}" Text="Paused while this stands still"
-                   ToolTip="A SimHub property with a number that moves while the game goes on, for example its clock. Empty: only the formula above counts." />
-        <StackPanel Grid.Row="5" Grid.Column="1" Orientation="Horizontal">
-          <TextBox x:Name="ClockField" Style="{StaticResource Field}" Width="360" LostFocus="Text_Commit" KeyDown="Text_KeyDown" />
-          <TextBlock x:Name="ClockText" Style="{StaticResource Beside}" />
-        </StackPanel>
-
-        <TextBlock Grid.Row="6" Style="{StaticResource Label}" Text="Scene" />
-        <local:SceneField x:Name="SceneBox" Grid.Row="6" Grid.Column="1" />
-        <TextBlock Grid.Row="7" Style="{StaticResource Label}" Text="Scene while paused" />
-        <local:SceneField x:Name="PausedSceneBox" Grid.Row="7" Grid.Column="1" />
-
-        <TextBlock Grid.Row="8" Style="{StaticResource Label}" Text="Additional scenes" />
-        <StackPanel Grid.Row="8" Grid.Column="1" Orientation="Horizontal">
-          <styles:SHButtonSecondary Content="Add a scene" MinWidth="90" Margin="0" Height="28" Padding="12,0"
-                                    VerticalAlignment="Center" VerticalContentAlignment="Center" Click="AddRuleButton_Click" />
-          <TextBlock Style="{StaticResource Beside}" Text="Shown instead of Scene while the formula says yes. The first row that says yes wins." />
-        </StackPanel>
-        <ContentControl Grid.Row="9" Grid.ColumnSpan="2" x:Name="RulesPlace" Margin="0,0,0,8" Focusable="False" />
-
-        <TextBlock Grid.Row="10" Style="{StaticResource Label}" Text="After a button picked it" />
-        <ComboBox x:Name="StayBox" Grid.Row="10" Grid.Column="1" Width="360" HorizontalAlignment="Left" VerticalAlignment="Center"
+        <TextBlock Grid.Row="2" Style="{StaticResource Label}" Text="After a button picked it" />
+        <ComboBox x:Name="StayBox" Grid.Row="2" Grid.Column="1" Width="360" HorizontalAlignment="Left" VerticalAlignment="Center"
                   SelectionChanged="StayBox_SelectionChanged">
           <ComboBoxItem Content="Stay with it for this game, next time too" />
           <ComboBoxItem Content="Let the game choose again when it closes" />
         </ComboBox>
-        <ContentControl Grid.Row="11" Grid.ColumnSpan="2" x:Name="ProfileButtonPlace" Focusable="False" />
+        <ContentControl Grid.Row="3" Grid.ColumnSpan="2" x:Name="ProfileButtonPlace" Focusable="False" />
+
+        <TextBlock Grid.Row="4" Style="{StaticResource Label}" Text="Conditions" />
+        <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal">
+          <styles:SHButtonSecondary Content="Add a condition" MinWidth="90" Margin="0" Height="28" Padding="12,0"
+                                    VerticalAlignment="Center" VerticalContentAlignment="Center" Click="AddConditionButton_Click" />
+          <TextBlock Style="{StaticResource Beside}" Text="While one is active, its actions count. If two say different things, the upper one wins." />
+        </StackPanel>
+        <ContentControl Grid.Row="5" Grid.ColumnSpan="2" x:Name="ConditionsPlace" Margin="0,4,0,8" Focusable="False" />
       </Grid>
     </styles:SHSubSection>
   </StackPanel>

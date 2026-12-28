@@ -39,8 +39,7 @@ public sealed class NoGameProfileTests : IDisposable
         Number = number,
         Name = name,
         Games = games,
-        RecordWhen = new Formula(record),
-        Scene = name,
+        Conditions = [Conditions.When(record, ActionTypes.Record), Conditions.Otherwise(name)],
         StaysAfterButton = stays,
     };
 
@@ -80,7 +79,7 @@ public sealed class NoGameProfileTests : IDisposable
 
         Play(3).Should().Be("Desk");
 
-        _host.Playing.Game.Should().Be(NoGame.Code);
+        _host.Playing.Should().Be(NoGame.Code);
         _host.Worker.Status.Wanted.Should().Be(new WantedState(true, "Desk", RecordingMode.Off));
     }
 
@@ -117,7 +116,7 @@ public sealed class NoGameProfileTests : IDisposable
 
         Play(40).Should().Be("Trucks", "SimHub's selected game chooses");
 
-        _host!.Playing.Game.Should().Be("ETS2");
+        _host!.Playing.Should().Be("ETS2");
         _wanted.Should().OnlyContain(w => !w.Active && w.Recording == RecordingMode.Off);
     }
 

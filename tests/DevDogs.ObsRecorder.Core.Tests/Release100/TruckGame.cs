@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using DevDogs.ObsRecorder.Core.Hosting;
 using DevDogs.ObsRecorder.Core.Obs;
 using DevDogs.ObsRecorder.Core.Profiles;
@@ -13,8 +14,8 @@ namespace DevDogs.ObsRecorder.Core.Tests.Release100;
 /// </summary>
 public static class TruckGame
 {
-    /// <summary>Gets the three scenes.</summary>
-    public static SceneNames Scenes { get; } = new("Drive", "Pause", "Stop");
+    /// <summary>The scenes of 1.0.0, which had one for driving, one for a pause and one for the end.</summary>
+    public static SceneNames Scenes(DriveState drive) => new(drive.Paused ? "Pause" : "Drive", "Stop");
 
     /// <summary>The trucks profile with these scenes.</summary>
     public static RecordingProfile Profile()
@@ -22,8 +23,8 @@ public static class TruckGame
         var profile = ProfileTemplates.Trucks();
         profile.Id = "trucks";
         profile.Number = 1;
-        profile.Scene = "Drive";
-        profile.PausedScene = "Pause";
+        profile.Conditions.First(c => c.Pauses).With(ActionTypes.Scene, "Pause");
+        profile.Conditions.Last().With(ActionTypes.Scene, "Drive");
         return profile;
     }
 
@@ -64,5 +65,5 @@ public static class TruckGame
     }
 
     /// <summary>A state with the three scenes, as 1.0.0's worker had them in its settings.</summary>
-    public static void Observe(this RecorderWorker worker, DriveState drive) => worker.Observe(drive, Scenes);
+    public static void Observe(this RecorderWorker worker, DriveState drive) => worker.Observe(drive, Scenes(drive));
 }

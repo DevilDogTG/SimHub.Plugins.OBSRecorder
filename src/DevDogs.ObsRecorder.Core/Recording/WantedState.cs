@@ -1,26 +1,22 @@
 namespace DevDogs.ObsRecorder.Core.Recording;
 
 /// <summary>
-/// The names of the three OBS scenes to show right now; <see langword="null"/> leaves OBS's scene as it is.
+/// The names of the OBS scenes to show right now; <see langword="null"/> leaves OBS's scene as it is.
 /// </summary>
-/// <param name="Driving">Shown while the game goes on.</param>
-/// <param name="Paused">Shown while the game is paused, or in its menu.</param>
+/// <param name="Playing">Shown while a game with a profile runs, as its conditions say.</param>
 /// <param name="Stopped">Shown when there is nothing to record.</param>
-public sealed record SceneNames(
-    string? Driving,
-    string? Paused,
-    string? Stopped)
+public sealed record SceneNames(string? Playing, string? Stopped)
 {
     /// <summary>Gets the names while nothing is known yet.</summary>
-    public static SceneNames None { get; } = new(null, null, null);
+    public static SceneNames None { get; } = new(null, null);
 }
 
 /// <summary>
 /// What the player is doing, as far as recording cares.
 /// </summary>
 /// <param name="GameOn">Whether a game with a profile runs, or none does and a profile is for that.</param>
-/// <param name="OnJob">Whether to record: a job, a race or whatever the profile's formula says.</param>
-/// <param name="Paused">Whether the game stands still: paused, in a menu or loading.</param>
+/// <param name="OnJob">Whether to record: a job, a race or whatever the profile's conditions say.</param>
+/// <param name="Paused">Whether a recording should be paused: the game is, or it is in a menu or loading.</param>
 /// <param name="SenderOn">Whether the program that sends the picture runs; <see langword="true"/> when none is needed.</param>
 /// <param name="Known">
 /// Whether SimHub has had time to see the game and its data; until then a missing game may only not have been found yet, and
@@ -63,9 +59,8 @@ public sealed record WantedState(
             return new WantedState(false, scenes.Stopped, RecordingMode.Off, state.Known);
         }
 
-        return state.Paused
-            ? new WantedState(true, scenes.Paused, state.OnJob ? RecordingMode.Paused : RecordingMode.Off, state.Known)
-            : new WantedState(true, scenes.Driving, state.OnJob ? RecordingMode.Recording : RecordingMode.Off, state.Known);
+        var recording = !state.OnJob ? RecordingMode.Off : state.Paused ? RecordingMode.Paused : RecordingMode.Recording;
+        return new WantedState(true, scenes.Playing, recording, state.Known);
     }
 
     /// <summary>

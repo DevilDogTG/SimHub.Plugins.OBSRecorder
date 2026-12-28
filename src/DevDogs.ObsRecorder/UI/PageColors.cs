@@ -16,6 +16,9 @@ internal static class PageColors
     /// <summary>Gets the colour of what is wrong.</summary>
     public static Brush Bad { get; } = Tone(0xFF, 0x7B, 0x72);
 
+    /// <summary>Gets the colour of what is off.</summary>
+    public static Brush Off { get; } = Tone(0x80, 0x80, 0x80);
+
     /// <summary>Gets the colour of a button that deletes, dark enough for white text.</summary>
     public static Brush Delete { get; } = Tone(0xB3, 0x26, 0x1E);
 

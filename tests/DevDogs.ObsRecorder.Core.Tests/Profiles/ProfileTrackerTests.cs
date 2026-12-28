@@ -7,7 +7,7 @@ using Xunit;
 namespace DevDogs.ObsRecorder.Core.Tests.Profiles;
 
 /// <summary>
-/// What 1.0.0 did not have: a second profile in the same game, scene rows, a profile without a clock.
+/// What 1.0.0 did not have: a second profile in the same game, conditions with scenes, a profile without a clock.
 /// </summary>
 public class ProfileTrackerTests
 {
@@ -20,10 +20,7 @@ public class ProfileTrackerTests
     {
         Id = id,
         Games = ["Game"],
-        RecordWhen = new Formula(record),
-        PausedWhen = new Formula("[Pause]"),
-        Clock = clock,
-        Scene = scene,
+        Conditions = [Conditions.When("[Pause]", ActionTypes.Pause, clock: clock), Conditions.When(record, ActionTypes.Record), Conditions.Otherwise(scene)],
     };
 
     /// <summary>Takes a look every tenth of a second while the game goes on.</summary>
@@ -107,16 +104,16 @@ public class ProfileTrackerTests
     }
 
     [Fact]
-    public void Update_SceneRules_TheFirstYesWithASceneCounts()
+    public void Update_ConditionsWithScenes_TheFirstActiveOneWithASceneCounts()
     {
         Set(true);
         var profile = Make("a");
-        profile.SceneRules =
+        profile.Conditions.InsertRange(0,
         [
-            new SceneRule { When = new Formula("[Race]") }, // an example without a scene
-            new SceneRule { When = new Formula("[Kind] = 'Bus'"), Scene = " Bus " },
-            new SceneRule { When = new Formula("[Kind] = 'Bus'"), Scene = "Second" },
-        ];
+            Conditions.When("[Race]", scene: ""), // an example without a scene
+            Conditions.When("[Kind] = 'Bus'", scene: " Bus "),
+            Conditions.When("[Kind] = 'Bus'", scene: "Second"),
+        ]);
         _formulas.Values["Kind"] = "Bus";
         Run(profile, 0, 1);
         _tracker.Scene.Should().Be("Bus");
@@ -150,12 +147,12 @@ public class ProfileTrackerTests
     }
 
     [Fact]
-    public void Update_MidRecordingWithSceneRules_LeavesTheSceneUntilItIsKnown()
+    public void Update_MidRecordingWithOtherScenes_LeavesTheSceneUntilItIsKnown()
     {
         _tracker = new ProfileTracker(midRecording: true);
         Set(false);
         var profile = Make("a");
-        profile.SceneRules = [new SceneRule { When = new Formula("[Kind] = 'Bus'"), Scene = "Bus" }];
+        profile.Conditions.Insert(0, Conditions.When("[Kind] = 'Bus'", scene: "Bus"));
         Run(profile, 0, 1).Known.Should().BeFalse();
         _tracker.Scene.Should().BeNull();
 
