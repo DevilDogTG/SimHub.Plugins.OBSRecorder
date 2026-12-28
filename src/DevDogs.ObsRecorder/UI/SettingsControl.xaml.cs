@@ -52,6 +52,7 @@ public partial class SettingsControl : UserControl
         StoppedSceneBox.Scene = settings.StoppedScene;
         StoppedSceneBox.Edited += (_, _) => _change(() => _settings.StoppedScene = StoppedSceneBox.Scene);
         Profiles.Attach(settings, change, host);
+        AddButtonEditors();
         Header.IsOn = settings.Enabled;
         Header.Turned += (_, _) => Turn(Header.IsOn);
         Binding.AddSourceUpdatedHandler(this, (_, _) => Changed());
@@ -91,6 +92,14 @@ public partial class SettingsControl : UserControl
         : (drive.OnJob ? "To be recorded" : "Not to be recorded")
             + (drive.Paused ? ", paused" : "")
             + (drive.SenderOn ? "" : "; the program that sends the picture is closed");
+
+    /// <summary>Adds the fields for the buttons that no profile owns. SimHub lists the same under Controls and events.</summary>
+    private void AddButtonEditors()
+    {
+        ButtonsPlace.Children.Add(ProfilesPanel.ButtonEditor("NextProfile", "Next profile for this game"));
+        ButtonsPlace.Children.Add(ProfilesPanel.ButtonEditor("PreviousProfile", "Previous profile for this game"));
+        ButtonsPlace.Children.Add(ProfilesPanel.ButtonEditor("AutomaticProfile", "Let the game choose"));
+    }
 
     /// <summary>Turns the plugin off or on.</summary>
     /// <param name="on">Whether it is to be on.</param>

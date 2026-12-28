@@ -76,7 +76,7 @@ job that starts a new file. It stays as you left it when SimHub restarts.
 | Paused when | A formula. The recording pauses and goes on in the same file. |
 | Paused while this stands still | A property that moves while the game goes on, for example its clock. |
 | Scene, Scene while paused | Empty: OBS keeps the scene it has. |
-| Other scenes | Shown instead of *Scene* while a formula says yes. The first that does counts. |
+| Additional scenes | A table: each row has a formula and a scene, shown instead of *Scene* while the formula says yes. The first row that says yes wins; the arrows change the order. |
 | After a button picked it | Stay with this profile for the game, next time too, or let the game choose again when it closes. |
 
 - **Formulas are SimHub's own** (NCalc or JavaScript), typed or made in SimHub's editor with the button beside the field. The line
@@ -84,11 +84,18 @@ job that starts a new file. It stays as you left it when SimHub restarts.
 - **A value that SimHub does not have is not a no.** While a plugin reloads the last answer counts for ten seconds; after that
   nothing is recorded and the page says which value is missing. `isnull([value], false)` says yourself what a missing one means.
 - **Formulas cannot read files or the network.**
-- **Templates are examples to change:** choose one under *New one from a template* and click **Add**. Each has a row under *Other
-  scenes* that is not used until you choose a scene for it. In *Trucks* that is a scene for cars,
+- **Templates are examples to change:** choose one under *New one from a template* and click **Add**. Each has a row under
+  *Additional scenes* that is not used until you choose a scene for it. In *Trucks* that is a scene for cars,
   `[DDTruckPlugin.SteeringLock.VehicleClass] = 'Car'`. *New profile* is empty.
 - **Two profiles for one game**, for example for left-hand and right-hand drive: click **Copy**, change the scene, and switch
   with a button. The recording goes on in the same file when both want to record, and only the scene changes.
+
+### Example: a scene for five seconds
+
+`changed(5000, ...)` says yes for 5000 milliseconds after a value has changed. A row under *Additional scenes* with this formula shows its
+scene for five seconds after a fine in the truck games; put it above rows that say yes for longer:
+`[DataCorePlugin.GameRawData.GamePlay.FinedEvent.Amount] > 0 && changed(5000, [DataCorePlugin.GameRawData.GamePlay.FinedEvent.Amount])`.
+A second fine of the same amount is not seen, because the value stays the same.
 
 ### Example: Assetto Corsa
 
@@ -102,7 +109,7 @@ Each time on the track is one file. Leaving the session or watching the replay e
 
 - **Races only:** put `[DataCorePlugin.GameRunning] && [DataCorePlugin.GameData.SessionTypeName] = 'RACE'` in *Record when*. The
   other names are `PRACTICE`, `QUALIFY`, `HOTLAP`, `TIME_ATTACK`, `DRIFT` and `DRAG`.
-- **Another scene for right-hand-drive cars:** SimHub does not say where the steering wheel is, so the row under *Other scenes*
+- **Another scene for right-hand-drive cars:** SimHub does not say where the steering wheel is, so the row under *Additional scenes*
   names the cars: `in(isnull([DataCorePlugin.GameData.CarId], ''), 'ks_toyota_ae86', 'ks_toyota_supra_mkiv')`. Put in your own; the
   page shows the id of the car you drive beside *Only with this car*. Or make a copy of the profile and switch with a button.
 
@@ -122,7 +129,8 @@ profile is still a game. As it comes it shows your *Nothing to record* scene and
 
 ### Buttons
 
-The page has a field for each, and SimHub lists them under *Controls and events* too:
+The page has a field for each: in the section *BUTTONS*, and for one certain profile in that profile. SimHub lists them under
+*Controls and events* too:
 
 | Action | What it does |
 |---|---|

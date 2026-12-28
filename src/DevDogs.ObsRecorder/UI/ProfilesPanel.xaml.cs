@@ -17,7 +17,20 @@ namespace DevDogs.ObsRecorder.UI;
 /// </summary>
 public partial class ProfilesPanel : UserControl
 {
-    private readonly List<(FormulaField When, SceneField Scene)> _rules = [];
+    private readonly List<(FormulaField When, SceneField Scene, TextBlock Now)> _rules = [];
+    private readonly PageTable _gamesTable = new(("Game", new GridLength(1, GridUnitType.Star)), ("SimHub's code", new GridLength(180)), ("", GridLength.Auto))
+    {
+        Width = 560,
+        HorizontalAlignment = HorizontalAlignment.Left,
+    };
+
+    private readonly PageTable _rulesTable = new(
+        ("", GridLength.Auto),
+        ("While this says yes", new GridLength(1, GridUnitType.Star)),
+        ("Show this scene", GridLength.Auto),
+        ("Now", new GridLength(150)),
+        ("", GridLength.Auto));
+
     private PluginSettings _settings = new();
     private Action<Action> _change = edit => edit();
     private Func<RecorderHost?> _host = () => null;
@@ -31,6 +44,7 @@ public partial class ProfilesPanel : UserControl
     public ProfilesPanel()
     {
         InitializeComponent();
+        RulesPlace.Content = _rulesTable;
         RecordField.Edited += (_, _) => Change(p => p.RecordWhen = RecordField.Formula);
         PausedField.Edited += (_, _) => Change(p => p.PausedWhen = PausedField.Formula);
         SceneBox.Edited += (_, _) => Change(p => p.Scene = SceneBox.Scene);
@@ -54,7 +68,6 @@ public partial class ProfilesPanel : UserControl
         _games = [new GameOption(NoGame.Code, "No game running"), .. SimHubGames.All()];
         TemplateBox.ItemsSource = ProfileTemplates.All;
         TemplateBox.SelectedIndex = 0;
-        AddButtonEditors();
         ListProfiles(settings.Profiles.FirstOrDefault(p => p.Id == host()?.Profile?.Id) ?? settings.Profiles.FirstOrDefault());
     }
 
@@ -96,7 +109,7 @@ public partial class ProfilesPanel : UserControl
         for (var i = 0; i < _rules.Count; i++)
         {
             _rules[i].Scene.Offer(scenes);
-            _rules[i].When.ShowAnswer(readout?.Rules.Count == _rules.Count ? readout.Rules[i] : null);
+            ShowRow(_rules[i], readout?.Rules.Count == _rules.Count ? readout.Rules[i] : null);
         }
     }
 
@@ -116,7 +129,7 @@ public partial class ProfilesPanel : UserControl
             ToolTip = hint,
             Height = 28,
             Padding = new Thickness(8, 0, 8, 0),
-            Margin = new Thickness(0, 0, 8, 0),
+            Margin = new Thickness(0, 0, 4, 0),
             VerticalAlignment = VerticalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
         };
@@ -128,16 +141,37 @@ public partial class ProfilesPanel : UserControl
     /// <param name="action">The action's name.</param>
     /// <param name="label">Its text.</param>
     /// <returns>The field.</returns>
-    private static ControlsEditor ButtonEditor(string action, string label) =>
+    internal static ControlsEditor ButtonEditor(string action, string label) =>
         new() { ActionName = nameof(DDObsRecorderPlugin) + "." + action, FriendlyName = label };
 
-    /// <summary>Adds the fields for the buttons that no profile owns. SimHub lists the same under Controls and events.</summary>
-    private void AddButtonEditors()
+    /// <summary>A small button that takes a row out of a table.</summary>
+    /// <param name="click">Does it.</param>
+    /// <returns>The button.</returns>
+    private static SHButtonSecondary TakeOutButton(Action click)
     {
-        ButtonsPlace.Children.Clear();
-        ButtonsPlace.Children.Add(ButtonEditor("NextProfile", "Next profile for this game"));
-        ButtonsPlace.Children.Add(ButtonEditor("PreviousProfile", "Previous profile for this game"));
-        ButtonsPlace.Children.Add(ButtonEditor("AutomaticProfile", "Let the game choose"));
+        var button = SmallButton("\u2715", "Take it out", click);
+        button.Background = button.BorderBrush = PageColors.Delete;
+        return button;
+    }
+
+    /// <summary>Says how an additional scene stands: what is missing, or what its formula says.</summary>
+    /// <param name="row">Its row.</param>
+    /// <param name="answer">The formula's answer; <see langword="null"/> while it is not known.</param>
+    private static void ShowRow((FormulaField When, SceneField Scene, TextBlock Now) row, FormulaAnswer? answer)
+    {
+        var problem = row.When.Formula.IsEmpty ? null : answer?.Problem ?? (row.Scene.IsMissing ? "OBS has no such scene" : null);
+        row.Now.Text = problem
+            ?? (row.When.Formula.IsEmpty ? "Not used: no formula"
+            : (answer is null ? "" : FormulaField.Say(answer)) + (row.Scene.Scene.Length == 0 ? ", not used: no scene" : ""));
+        row.Now.Opacity = problem is null ? 0.7 : 1;
+        if (problem is null)
+        {
+            row.Now.ClearValue(ForegroundProperty);
+        }
+        else
+        {
+            row.Now.Foreground = PageColors.Warning;
+        }
     }
 
     /// <summary>A game's name, or its code when SimHub does not list it.</summary>
@@ -201,20 +235,26 @@ public partial class ProfilesPanel : UserControl
         Refresh();
     }
 
-    /// <summary>Shows the profile's games, each with a button to take it out, and a list to add one from.</summary>
+    /// <summary>Shows a list to add a game from, and below it the profile's games.</summary>
     /// <param name="profile">The profile.</param>
     private void ShowGames(RecordingProfile profile)
     {
-        GamesPlace.Children.Clear();
+        _gamesTable.Clear();
         foreach (var code in profile.Games.ToList())
         {
-            var button = SmallButton(NameOf(code) + "  \u2715", "Take it out", () => Change(p =>
-            {
-                p.Games.Remove(code);
-                ShowGames(p);
-            }));
-            button.Margin = new Thickness(0, 6, 8, 6);
-            GamesPlace.Children.Add(button);
+            _gamesTable.AddRow(
+                new TextBlock { Text = NameOf(code), TextTrimming = TextTrimming.CharacterEllipsis },
+                new TextBlock { Text = code == NoGame.Code ? "" : code, Opacity = 0.7, TextTrimming = TextTrimming.CharacterEllipsis },
+                TakeOutButton(() => Change(p =>
+                {
+                    p.Games.Remove(code);
+                    ShowGames(p);
+                })));
+        }
+
+        if (profile.Games.Count == 0)
+        {
+            _gamesTable.AddNote("None yet. Without a game only its button picks this profile.");
         }
 
         // SimHub's current game stands first: a new custom game may not be in the list yet.
@@ -228,7 +268,8 @@ public partial class ProfilesPanel : UserControl
         var add = new ComboBox
         {
             Width = 200,
-            Margin = new Thickness(0, 6, 0, 6),
+            Margin = new Thickness(0, 6, 0, 8),
+            HorizontalAlignment = HorizontalAlignment.Left,
             ItemsSource = offered,
             DisplayMemberPath = nameof(GameOption.Name),
             IsEditable = true,
@@ -246,45 +287,67 @@ public partial class ProfilesPanel : UserControl
                 });
             }
         };
+        GamesPlace.Children.Clear();
         GamesPlace.Children.Add(add);
+        GamesPlace.Children.Add(_gamesTable);
     }
 
-    /// <summary>Shows the profile's other scenes, a formula and a scene each.</summary>
+    /// <summary>Shows the profile's additional scenes, a formula and a scene each. Without any there is no table.</summary>
     /// <param name="profile">The profile.</param>
     private void ShowRules(RecordingProfile profile)
     {
-        RulesPlace.Children.Clear();
+        _rulesTable.Clear();
+        _rulesTable.Visibility = profile.SceneRules.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         _rules.Clear();
         foreach (var rule in profile.SceneRules.ToList())
         {
             var when = new FormulaField { Formula = rule.When };
-            var scene = new SceneField { EmptyNote = "Not used: choose a scene", Scene = rule.Scene };
+            var scene = new SceneField { Scene = rule.Scene };
+            var now = new TextBlock { TextWrapping = TextWrapping.Wrap };
+            when.MakeCompact();
+            scene.MakeCompact();
             when.Edited += (_, _) => Change(_ => rule.When = when.Formula);
             scene.Edited += (_, _) => Change(_ => rule.Scene = scene.Scene);
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
-            row.Children.Add(SmallButton("\u2191", "Ask this one earlier", () => ChangeRules(rules =>
-            {
-                var at = rules.IndexOf(rule);
-                rules.RemoveAt(at);
-                rules.Insert(Math.Max(at - 1, 0), rule);
-            })));
-            row.Children.Add(SmallButton("\u2715", "Take it out", () => ChangeRules(rules => rules.Remove(rule))));
-            row.Children.Add(scene);
-            RulesPlace.Children.Add(when);
-            RulesPlace.Children.Add(row);
-            _rules.Add((when, scene));
+            var up = SmallButton("\u2191", "Ask this one earlier", () => MoveRule(rule, -1));
+            var down = SmallButton("\u2193", "Ask this one later", () => MoveRule(rule, 1));
+            up.IsEnabled = _rules.Count > 0;
+            down.IsEnabled = _rules.Count < profile.SceneRules.Count - 1;
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+            buttons.Children.Add(up);
+            buttons.Children.Add(down);
+            buttons.Children.Add(TakeOutButton(() => ChangeRules(rules => rules.Remove(rule))));
+            _rules.Add((when, scene, now));
+            _rulesTable.AddRow(
+                new TextBlock { Text = $"{_rules.Count}", Opacity = 0.7 },
+                when,
+                scene,
+                now,
+                buttons);
         }
     }
 
-    /// <summary>Changes which other scenes there are, or their order.</summary>
+    /// <summary>Asks an additional scene's formula earlier or later.</summary>
+    /// <param name="rule">The additional scene.</param>
+    /// <param name="by">How many rows down.</param>
+    private void MoveRule(SceneRule rule, int by) => ChangeRules(rules =>
+    {
+        var to = rules.IndexOf(rule) + by;
+        if (rules.Remove(rule))
+        {
+            rules.Insert(Math.Min(Math.Max(to, 0), rules.Count), rule);
+        }
+    });
+
+    /// <summary>Changes which additional scenes there are, or their order.</summary>
     /// <param name="edit">The change.</param>
     private void ChangeRules(Action<List<SceneRule>> edit) => Change(p =>
     {
         edit(p.SceneRules);
         ShowRules(p);
+        Refresh();
     });
 
-    /// <summary>Adds another scene, at first without a formula and a name.</summary>
+    /// <summary>Adds an additional scene, at first without a formula and a name.</summary>
     /// <param name="sender">The button.</param>
     /// <param name="e">Not used.</param>
     private void AddRuleButton_Click(object sender, RoutedEventArgs e) => ChangeRules(rules => rules.Add(new SceneRule()));

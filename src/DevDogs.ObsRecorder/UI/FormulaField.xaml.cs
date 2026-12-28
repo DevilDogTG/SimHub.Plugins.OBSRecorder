@@ -20,6 +20,7 @@ public partial class FormulaField : UserControl
     private Formula _formula = Formula.None;
     private object? _expression;
     private bool _filling;
+    private bool _isCompact;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="FormulaField"/> class.
@@ -53,6 +54,23 @@ public partial class FormulaField : UserControl
     }
 
     /// <summary>
+    /// Makes it one line high, for a row of a table, which says elsewhere what the formula says. It does not grow while one types:
+    /// the buttons would move away under the mouse. The whole formula is in its tooltip and in SimHub's editor.
+    /// </summary>
+    internal void MakeCompact()
+    {
+        Place.Margin = default;
+        Field.TextWrapping = TextWrapping.NoWrap;
+        Field.Height = 28;
+        Field.Padding = new Thickness(4, 0, 4, 0);
+        Field.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
+        NowText.Visibility = Visibility.Collapsed;
+        PickerPlace.VerticalAlignment = VerticalAlignment.Center;
+        _isCompact = true;
+        Fill();
+    }
+
+    /// <summary>
     /// Shows what the formula says.
     /// </summary>
     /// <param name="answer">The answer; <see langword="null"/> while it is not known.</param>
@@ -60,7 +78,7 @@ public partial class FormulaField : UserControl
     {
         NowText.Text = _formula.IsEmpty || answer is null
             ? ""
-            : answer.Problem ?? $"Now: {(answer.Yes == true ? "yes" : "no")}" + (answer.Value is bool or null ? "" : $" ({answer.Value})");
+            : answer.Problem ?? "Now: " + Say(answer);
         NowText.Opacity = answer?.Problem is null ? 0.7 : 1;
         if (answer?.Problem is null)
         {
@@ -71,6 +89,14 @@ public partial class FormulaField : UserControl
             NowText.Foreground = PageColors.Warning;
         }
     }
+
+    /// <summary>
+    /// An answer in words.
+    /// </summary>
+    /// <param name="answer">The answer, of a formula without a problem.</param>
+    /// <returns>Yes or no, and the value it comes from when that is another one.</returns>
+    internal static string Say(FormulaAnswer answer) =>
+        (answer.Yes == true ? "yes" : "no") + (answer.Value is bool or null ? "" : $" ({answer.Value})");
 
     /// <summary>Puts SimHub's editor button beside the text.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -117,7 +143,7 @@ public partial class FormulaField : UserControl
         try
         {
             Field.Text = _formula.Text;
-            Field.ToolTip = _formula.JavaScript ? "JavaScript" : null;
+            Field.ToolTip = _isCompact && !_formula.IsEmpty ? _formula.Text : _formula.JavaScript ? "JavaScript" : null;
             if (_expression is not null)
             {
                 FillExpression();

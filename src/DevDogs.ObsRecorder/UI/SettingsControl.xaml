@@ -171,6 +171,15 @@
             <local:ProfilesPanel x:Name="Profiles" />
           </styles:SHSection>
 
+          <styles:SHSection Title="BUTTONS" ShowSeparator="True" Expandable="True"
+                            IsExpanded="{Binding ButtonsSectionExpanded, Mode=TwoWay, NotifyOnSourceUpdated=True}">
+            <StackPanel>
+              <TextBlock Style="{StaticResource Note}"
+                         Text="For switching while you play, whichever profile is in use. The button that picks one certain profile is set in that profile." />
+              <StackPanel x:Name="ButtonsPlace" Margin="12,8,0,0" />
+            </StackPanel>
+          </styles:SHSection>
+
           <styles:SHSection Title="RECORDING" ShowSeparator="True" Expandable="True"
                             IsExpanded="{Binding RecordingSectionExpanded, Mode=TwoWay, NotifyOnSourceUpdated=True}">
             <StackPanel>

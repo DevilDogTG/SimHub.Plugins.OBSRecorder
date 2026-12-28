@@ -74,6 +74,9 @@ public sealed class PluginSettings
     /// <summary>Gets or sets a value indicating whether the page's PROFILES section is open.</summary>
     public bool ProfilesSectionExpanded { get; set; } = true;
 
+    /// <summary>Gets or sets a value indicating whether the page's BUTTONS section is open.</summary>
+    public bool ButtonsSectionExpanded { get; set; } = true;
+
     /// <summary>Gets or sets a value indicating whether the page's RECORDING section is open.</summary>
     public bool RecordingSectionExpanded { get; set; } = true;
 

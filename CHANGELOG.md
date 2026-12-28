@@ -9,7 +9,8 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - **Profiles for any game:** a profile says for which games it is, when to record, when that is paused and which scene to show,
   with SimHub's own formulas. The page shows what each formula answers right now. A game without a profile is not recorded.
-- **More scenes:** other scenes while a formula says yes, for example for another kind of vehicle.
+- **Additional scenes:** a table of as many as you want, each shown while its formula says yes, for example for another kind of
+  vehicle or for some seconds after an event.
 - **Templates to change:** *Trucks*, for jobs in Euro Truck Simulator 2 and American Truck Simulator; *Assetto Corsa*, for your
   time on the track; *No game running*, for a program that is no game; and an empty one.
 - **A profile for when no game runs:** its own scene, and a recording when its formula says so. Going from there into a game and
