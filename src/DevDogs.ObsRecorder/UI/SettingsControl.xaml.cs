@@ -19,7 +19,6 @@ public partial class SettingsControl : UserControl
     private readonly PluginSettings _settings;
     private readonly Action<Action> _change;
     private readonly Func<RecorderHost?> _host;
-    private readonly Func<RecorderHost, string?> _problem;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
 
     /// <summary>
@@ -29,21 +28,18 @@ public partial class SettingsControl : UserControl
     /// <param name="change">Runs a change to the settings, saves them and puts them into effect.</param>
     /// <param name="connection">The form for OBS's address, port and password.</param>
     /// <param name="host">The recorder; <see langword="null"/> while the plugin is not running.</param>
-    /// <param name="problem">Says what is wrong with it.</param>
     /// <param name="updates">The update check and install.</param>
     internal SettingsControl(
         PluginSettings settings,
         Action<Action> change,
         ConnectionForm connection,
         Func<RecorderHost?> host,
-        Func<RecorderHost, string?> problem,
         PageUpdates updates)
     {
         _settings = settings;
         _change = change;
         _connection = connection;
         _host = host;
-        _problem = problem;
         _updates = updates;
         DataContext = settings;
         InitializeComponent();
@@ -125,9 +121,9 @@ public partial class SettingsControl : UserControl
         }
 
         var status = host.Worker.Status;
-        var problem = _problem(host);
+        var problem = host.Problem;
         var off = !_settings.Enabled;
-        Header.ShowStatus(HeaderStatus.Of(status, _settings.Enabled), problem);
+        Header.ShowStatus(HeaderStatus.Of(status, _settings.Enabled, problem, host.MissingProgram), problem);
         Profiles.Refresh();
         StoppedSceneBox.Offer(status.Scenes);
 

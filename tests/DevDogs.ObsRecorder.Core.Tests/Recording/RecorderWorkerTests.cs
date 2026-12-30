@@ -128,6 +128,80 @@ public sealed class RecorderWorkerTests : IDisposable
     }
 
     [Fact]
+    public async Task Observe_ObsDoesNotFinishAStop_IsAskedOnceAndTheScenesGoOn()
+    {
+        var worker = await StopHangsAsync();
+
+        worker.Observe(_noGame);
+        await UntilAsync(() => _obs.Scene == "Stop");
+        worker.Observe(_jobPaused);
+        await UntilAsync(() => _obs.Scene == "Pause");
+        worker.Observe(_onJob);
+        await UntilAsync(() => _obs.Scene == "Drive");
+
+        _obs.Commands.Should().Be("Drive, Start, Stop, Stop, Pause, Drive", "the second Stop is the scene");
+        worker.Status.Trouble.Should().Be(RecorderStatus.StopStuckText);
+        Said(RecorderStatus.StopStuckText).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Observe_ObsFinishesAStopVeryLate_RecordsTheJobThatIsOn(bool jobIsOn)
+    {
+        var worker = await StopHangsAsync();
+        worker.Observe(jobIsOn ? _onJob : _noGame);
+        await UntilAsync(() => _obs.Scene == (jobIsOn ? "Drive" : "Stop"));
+
+        _obs.StopHangs = false;
+        await _obs.ByHandAsync(RecordingMode.Off);
+
+        await ObsIsAsync(jobIsOn ? RecordingMode.Recording : RecordingMode.Off, jobIsOn ? "Drive" : "Stop");
+        _obs.Recordings.Should().Be(jobIsOn ? 2 : 1);
+        worker.Status.Trouble.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Observe_ObsIsRestartedAfterAStopThatHung_RecordsAgain()
+    {
+        var worker = await StopHangsAsync();
+        worker.Observe(_onJob);
+        var port = _obs.Port;
+        _obs.Dispose();
+
+        _obs = new FakeObs(port);
+
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+        worker.Status.Trouble.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Observe_ObsForgetsToReportALateStop_IsSeenAndRecordsTheNextJob()
+    {
+        var worker = await StopHangsAsync();
+
+        _obs.StopHangs = false;
+        _obs.EndSilently();
+        await UntilAsync(() => !worker.Status.StopStuck);
+        worker.Observe(_onJob);
+
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+        worker.Status.Trouble.Should().BeNull();
+    }
+
+    /// <summary>Records a job and ends it, with an OBS that never does the stop, and waits until that is noticed.</summary>
+    private async Task<RecorderWorker> StopHangsAsync()
+    {
+        var worker = Start();
+        worker.Observe(_onJob);
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+        _obs.StopHangs = true;
+        worker.Observe(_driving);
+        await UntilAsync(() => worker.Status.StopStuck);
+        return worker;
+    }
+
+    [Fact]
     public async Task Observe_SenderClosedInAJob_StopsOnTheStoppedScene()
     {
         var worker = Start();

@@ -57,6 +57,25 @@ public sealed class RecorderHostTests : IDisposable
     }
 
     [Fact]
+    public async Task Problem_RequiredProgramDoesNotRun_IsSaidInAGameUntilItDoes()
+    {
+        var host = Make("obs64");
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        host.Problem.Should().BeNull("no game runs");
+
+        Drive(host, true);
+        host.MissingProgram.Should().Be("obs64");
+        host.Problem.Should().StartWith("Nothing is recorded: obs64 does not run on this PC.");
+
+        _senderRuns = true;
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        Drive(host, true);
+
+        host.MissingProgram.Should().BeNull();
+        host.Problem.Should().BeNull();
+    }
+
+    [Fact]
     public void Observe_NobodySaysWhetherAJobIsOn_IsNoted()
     {
         var host = Make(null);

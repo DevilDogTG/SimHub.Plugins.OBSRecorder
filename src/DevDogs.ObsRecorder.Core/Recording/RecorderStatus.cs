@@ -56,6 +56,7 @@ public sealed record RecorderOptions(
 /// <param name="NotOwn">Whether something should be recorded while OBS has a recording open that the plugin did not start.</param>
 /// <param name="Scenes">The scenes OBS has, when last asked; <see langword="null"/> before that.</param>
 /// <param name="SoundSources">The sources with sound that OBS has, when last asked; <see langword="null"/> before that.</param>
+/// <param name="StopStuck">Whether OBS was told to stop the plugin's recording and does not finish that.</param>
 public sealed record RecorderStatus(
     LinkState Link,
     string? ObsVersion,
@@ -71,8 +72,14 @@ public sealed record RecorderStatus(
     bool PauseStuck,
     bool NotOwn,
     IReadOnlyList<string>? Scenes = null,
-    IReadOnlyList<string>? SoundSources = null)
+    IReadOnlyList<string>? SoundSources = null,
+    bool StopStuck = false)
 {
+    /// <summary>What to say while <see cref="StopStuck"/>.</summary>
+    public const string StopStuckText =
+        "OBS does not finish its recording: it was told to stop and has not done it. Nothing new is recorded until it has. "
+        + "If this stays, restart the OBS that records, and check its last file.";
+
     /// <summary>What to say while <see cref="PauseStuck"/>.</summary>
     public const string PauseStuckText =
         "OBS's pause is stuck: it says paused, and neither pauses nor resumes. Recordings should still run, with the pauses in them. "
@@ -88,7 +95,7 @@ public sealed record RecorderStatus(
     {
         get
         {
-            var all = new[] { PauseStuck ? PauseStuckText : null, Problem, NotOwn ? NotOwnText : null }.Where(t => t is not null).ToList();
+            var all = new[] { StopStuck ? StopStuckText : null, PauseStuck ? PauseStuckText : null, Problem, NotOwn ? NotOwnText : null }.Where(t => t is not null).ToList();
             return all.Count == 0 ? null : string.Join(Environment.NewLine, all);
         }
     }
@@ -108,8 +115,8 @@ public sealed record RecorderTimings
     /// <summary>Gets how long OBS has to report a pause or resume before it is looked at and asked again.</summary>
     public TimeSpan Confirm { get; init; } = TimeSpan.FromSeconds(1);
 
-    /// <summary>Gets how long OBS may take to finish the file.</summary>
-    public TimeSpan Stop { get; init; } = TimeSpan.FromSeconds(30);
+    /// <summary>Gets how long OBS may take to stop, usually a second, before its recording counts as stuck.</summary>
+    public TimeSpan Stop { get; init; } = TimeSpan.FromSeconds(10);
 
     /// <summary>Gets the wait before a refused command is tried again.</summary>
     public TimeSpan RefusedRetry { get; init; } = TimeSpan.FromMilliseconds(500);

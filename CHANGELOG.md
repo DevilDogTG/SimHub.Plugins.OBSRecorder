@@ -24,6 +24,8 @@ All notable changes to this project are documented here. The format follows
 - **OFF and ON on top of the page,** with how the plugin is doing beside it. Off ends a recording that the plugin started and
   leaves OBS alone until you turn it on again.
 - **Properties** `Profile`, the profile in use, and `Enabled`.
+- **Says why nothing is recorded:** when the program of *Only while a program runs here* does not run, and when *Watch only* is on.
+- **Says when OBS does not finish a recording.** It is told to stop once, not again and again, and scenes and sound go on meanwhile.
 - **A mic that was muted for a pause is unmuted again** also when OBS did not close properly and comes back with it still muted.
 
 ### Changed

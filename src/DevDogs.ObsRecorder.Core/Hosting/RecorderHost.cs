@@ -22,6 +22,7 @@ public sealed class RecorderHost : IDisposable
     private readonly Timer _timer;
     private volatile string? _process;
     private volatile bool _processRuns;
+    private volatile bool _processMissing; // looked for and not there; both are no before the first look
     private volatile RecordingProfile? _shown;
     private volatile IReadOnlyList<ConditionReadout>? _readout;
     private int _looking;
@@ -95,6 +96,28 @@ public sealed class RecorderHost : IDisposable
     /// <summary>Gets which condition of the profile in use has no answer, and why.</summary>
     public string? FormulaProblem { get; private set; }
 
+    /// <summary>Gets the program that has to run for recording, while a game with a profile runs and that program does not.</summary>
+    public string? MissingProgram { get; private set; }
+
+    /// <summary>Gets everything that is wrong, one per line and the most basic first; <see langword="null"/> when nothing is.</summary>
+    public string? Problem
+    {
+        get
+        {
+            var status = Worker.Status;
+            if (status.Link == LinkState.Off)
+            {
+                return status.Problem;
+            }
+
+            var missing = MissingProgram is { } program
+                ? $"Nothing is recorded: {program} does not run on this PC. Start it, or switch off \"Only while a program runs here\"."
+                : null;
+            var all = new[] { missing, status.LinkProblem ?? FormulaProblem ?? status.Trouble }.Where(p => p is not null).ToList();
+            return all.Count == 0 ? null : string.Join(Environment.NewLine, all);
+        }
+    }
+
     /// <summary>Gets how the conditions of the profile given to <see cref="Show"/> stand.</summary>
     public IReadOnlyList<ConditionReadout>? Readout => _readout;
 
@@ -107,6 +130,7 @@ public sealed class RecorderHost : IDisposable
         if (settings.RequiredProcess != _process)
         {
             _processRuns = false;
+            _processMissing = false;
             _process = settings.RequiredProcess;
             ThreadPool.QueueUserWorkItem(_ => Look());
         }
@@ -143,6 +167,7 @@ public sealed class RecorderHost : IDisposable
             var chosen = Choose();
             Drive = _tracker.Update(look, chosen, formulas, _process is null || _processRuns, now);
             FormulaProblem = _tracker.Problem;
+            NoteMissingProgram();
             Playing = _game;
             scenes = new SceneNames(_tracker.Scene, Named(_settings.StoppedScene)) { Sounds = _tracker.Sounds };
             ForgetPicks(look, chosen);
@@ -265,6 +290,27 @@ public sealed class RecorderHost : IDisposable
         }
     }
 
+    /// <summary>Notes whether the required program is what keeps the game from being recorded, and logs a change; the caller holds the gate.</summary>
+    private void NoteMissingProgram()
+    {
+        var missing = Drive.GameOn && _processMissing && _settings.Options.Enabled ? _process : null;
+        if (missing == MissingProgram)
+        {
+            return;
+        }
+
+        if (missing is not null)
+        {
+            _log.Warn($"{missing} does not run on this PC: nothing is recorded until it does.");
+        }
+        else if (Drive.GameOn && _processRuns)
+        {
+            _log.Info($"{MissingProgram} runs.");
+        }
+
+        MissingProgram = missing;
+    }
+
     /// <summary>Forgets picks that end with their game; the caller holds the gate.</summary>
     /// <param name="look">What SimHub says about the game.</param>
     /// <param name="chosen">The profile for it.</param>
@@ -299,6 +345,7 @@ public sealed class RecorderHost : IDisposable
             if (process == _process)
             {
                 _processRuns = runs;
+                _processMissing = !runs;
             }
         }
         catch (Exception ex)

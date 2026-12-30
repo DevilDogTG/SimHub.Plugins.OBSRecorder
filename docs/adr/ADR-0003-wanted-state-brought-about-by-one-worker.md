@@ -56,6 +56,9 @@ that the recording may still run. Turned on again it goes by what is wanted at t
 **Added 2026-12-30, after a day of real use:**
 - A recording that should be paused and is not open is not started. It starts when the game goes on. Before, a job that was loaded and
   left in the menu made a file of less than a second.
+- A stop that OBS has not reported after ten seconds (usually it takes one) is stuck. OBS once did not finish one for 40 minutes and refused
+  everything else, and 12 more stops did not help. The worker then sends that recording nothing more, says so, and goes on with scenes
+  and sound. It takes up recording again when OBS reports the stop, says that nothing is recorded, or the link is new.
 
 **Watch only** runs all of this but sends nothing: it logs the wanted state and, three seconds later, whether OBS is there. It
 is on in a new installation.

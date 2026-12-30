@@ -60,7 +60,8 @@ SimHub's game chooses the profile, and the profile says what OBS should be doing
 If another plugin or SimHub rule controls the recording already, switch it off before you switch **Watch only** off.
 
 **Two PCs:** if a program on the game PC sends the picture to the recording PC, switch on **Only while a program runs here** and
-enter its process name without `.exe`, for example `obs64`. Without that program the plugin goes to *Nothing to record*.
+enter its process name without `.exe`, for example `obs64`. Without that program the plugin goes to *Nothing to record*, and the page
+says that this is why.
 
 ## Off and on
 
@@ -167,6 +168,13 @@ three seconds later, whether OBS did the same. The page counts both. That is a s
 
 ## When the page says
 
+- **Watch only, nothing is sent to OBS.** *Watch only* is on, so the plugin neither records nor changes a scene. Switch it off under
+  *RECORDING*.
+- **Not recording, obs64 does not run.** *Only while a program runs here* is on and that program is closed. Start it, or switch the
+  setting off.
+- **OBS does not finish its recording.** The plugin told OBS to stop and OBS has not done it within ten seconds. Scenes and sound go on, but
+  OBS cannot record anything new until it has finished. The message goes by itself when OBS does. If it stays, restart the OBS that
+  records, and check its last file: it may be damaged.
 - **OBS's pause is stuck.** OBS keeps saying *paused*, and neither pauses nor resumes. It can happen when a pause reaches OBS
   while a recording is still stopping, and OBS does not get out of it by itself; its own *Unpause* does not help either. The
   recordings should still run, with the pauses in them. To fix it, restart the OBS that records while no recording runs. The
@@ -174,7 +182,7 @@ three seconds later, whether OBS did the same. The page counts both. That is a s
 - **OBS has a recording open that this plugin did not start.** The plugin leaves it alone and records nothing itself. Stop that
   recording in OBS if the plugin should record: it starts its own when the game next pauses or goes on.
 
-SimHub's log has both too.
+SimHub's log has these too.
 
 ## Properties
 

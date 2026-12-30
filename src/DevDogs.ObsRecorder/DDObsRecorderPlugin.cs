@@ -115,7 +115,7 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
         this.AttachDelegate("Wanted", () => Settings.Enabled ? host.Worker.Status.Wanted.ToString() : "");
         this.AttachDelegate("Enabled", () => Settings.Enabled);
         this.AttachDelegate("WatchOnly", () => host.Worker.Status.WatchOnly);
-        this.AttachDelegate("Problem", () => Problem(host) ?? "");
+        this.AttachDelegate("Problem", () => host.Problem ?? "");
         this.AttachDelegate("Profile", () => host.Profile?.Name ?? "");
         AddButton("NextProfile", () => host.PickNext(1));
         AddButton("PreviousProfile", () => host.PickNext(-1));
@@ -159,7 +159,6 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
             SaveConnection,
             endpoint => ObsConnection.CheckAsync(endpoint, new RecorderTimings().Request)),
         () => _host,
-        Problem,
         new PageUpdates(InformationalVersion, _sharedUpdater.Value, () => Settings, RestartSimHub));
 
     /// <summary>
@@ -176,22 +175,6 @@ public class DDObsRecorderPlugin : IPlugin, IDataPlugin, IWPFSettingsV2
 
         _host = null;
         _sharedHost.Release();
-    }
-
-    /// <summary>What is wrong, the most basic thing first.</summary>
-    /// <param name="host">The recorder.</param>
-    /// <returns>The text, or <see langword="null"/> when all is well.</returns>
-    private static string? Problem(RecorderHost host)
-    {
-        var status = host.Worker.Status;
-        if (status.Link == LinkState.Off)
-        {
-            return status.Problem;
-        }
-
-        return status.LinkProblem
-            ?? host.FormulaProblem
-            ?? status.Trouble;
     }
 
     /// <summary>Whether a process of a name runs.</summary>

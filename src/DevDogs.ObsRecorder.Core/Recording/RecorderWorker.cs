@@ -66,6 +66,7 @@ public sealed class RecorderWorker : IDisposable
     private bool _ended;
     private bool _finishing;
     private bool _pauseStuck;
+    private bool _stopStuck;
     private bool _notOwn;
     private int _settledVersion;
     private string? _lastLinkProblem;
@@ -249,6 +250,7 @@ public sealed class RecorderWorker : IDisposable
                         Problem = null,
                         PauseStuck = false,
                         NotOwn = false,
+                        StopStuck = false,
                     });
                     await _wake.WaitAsync(Timeout.InfiniteTimeSpan, _stop.Token).ConfigureAwait(false);
                     continue;
@@ -318,6 +320,7 @@ public sealed class RecorderWorker : IDisposable
             Recording = null,
             PauseStuck = false,
             NotOwn = false,
+            StopStuck = false,
         });
         while (!CurrentOptions().Options.Enabled)
         {
@@ -348,6 +351,7 @@ public sealed class RecorderWorker : IDisposable
         }
 
         _stopping = false;
+        _stopStuck = false; // OBS may have been restarted: it is asked again
         _notOwn = false; // a stuck pause is remembered: only OBS's own answer says that it is gone
         SetStatus(s => s with
         {
@@ -359,6 +363,7 @@ public sealed class RecorderWorker : IDisposable
             Recording = null,
             PauseStuck = false,
             NotOwn = false,
+            StopStuck = false,
         });
     }
 
@@ -402,6 +407,8 @@ public sealed class RecorderWorker : IDisposable
         }
 
         _ended = false;
+        _stopping = false;
+        _stopStuck = false;
         _overdue = null;
         connection.RecordingChanged += change =>
         {
@@ -456,7 +463,10 @@ public sealed class RecorderWorker : IDisposable
 
             await LookAsync(connection).ConfigureAwait(false);
             await _sound.LookAsync(connection, _stop.Token).ConfigureAwait(false);
-            await _wake.WaitAsync(_timings.Look, _stop.Token).ConfigureAwait(false);
+            if (!_due) // what it saw may be news
+            {
+                await _wake.WaitAsync(_timings.Look, _stop.Token).ConfigureAwait(false);
+            }
         }
     }
 
@@ -576,8 +586,10 @@ public sealed class RecorderWorker : IDisposable
             }
 
             var (scene, recording) = await LookAsync(connection).ConfigureAwait(false);
-            var step = RecordingPlan.Next(
-                wanted.Recording, recording.Mode, _own is not null, _heldOffJob == CurrentJob(), _pauseStuck, wanted.Known);
+            var step = _stopStuck
+                ? RecordingStep.None // it would refuse or drop anything else, and one more stop does not help
+                : RecordingPlan.Next(
+                    wanted.Recording, recording.Mode, _own is not null, _heldOffJob == CurrentJob(), _pauseStuck, wanted.Known);
 
             // The recording should show neither the paused nor the stopped scene, and not have their sound: leave the recording first.
             if (step is not (RecordingStep.Stop or RecordingStep.Pause))
@@ -609,7 +621,11 @@ public sealed class RecorderWorker : IDisposable
                     refusals = 0;
                     unreported = 0;
                 }
-                else if (step is RecordingStep.Start or RecordingStep.Stop || ++unreported == TriesUnreported)
+                else if (step == RecordingStep.Stop)
+                {
+                    StopIsStuck(); // the scene and sound go on without it
+                }
+                else if (step == RecordingStep.Start || ++unreported == TriesUnreported)
                 {
                     Report($"OBS did not report that its recording did {step.ToString().ToLowerInvariant()}.");
                     return;
@@ -735,6 +751,11 @@ public sealed class RecorderWorker : IDisposable
             }
 
             _ended = change.Mode == RecordingMode.Off;
+            if (_ended)
+            {
+                StopIsDone();
+            }
+
             SetStatus(s => s with { Recording = change.Mode });
             if (watchOnly || change.Mode != RecordingMode.Off)
             {
@@ -774,6 +795,20 @@ public sealed class RecorderWorker : IDisposable
             recording = recording with { Mode = RecordingMode.Off };
         }
 
+        if (_stopStuck && recording.Mode == RecordingMode.Off)
+        {
+            await Task.Delay(_timings.RefusedRetry, _stop.Token).ConfigureAwait(false); // its report may be on the way
+            TakeChanges(false);
+        }
+
+        if (_stopStuck && recording.Mode == RecordingMode.Off)
+        {
+            _log.Info("OBS says that nothing is recorded any more.");
+            _stopping = false;
+            StopIsDone();
+            Disown();
+        }
+
         if (_own is not null && recording.Mode != RecordingMode.Off)
         {
             _own = _own with { Seen = recording.Length };
@@ -793,6 +828,28 @@ public sealed class RecorderWorker : IDisposable
         _notOwn = notOwn;
         SetStatus(s => s with { Scene = scene, Recording = recording.Mode, PauseStuck = _pauseStuck, NotOwn = notOwn });
         return (scene, recording);
+    }
+
+    /// <summary>
+    /// Notes that OBS does not finish the plugin's recording. More stops do not help, and nothing else can be recorded meanwhile, so
+    /// the recording is left alone until OBS reports the stop after all, says that nothing is recorded, or was restarted.
+    /// </summary>
+    private void StopIsStuck()
+    {
+        _stopStuck = true;
+        _log.Warn(RecorderStatus.StopStuckText);
+        SetStatus(s => s with { StopStuck = true });
+    }
+
+    /// <summary>Notes that OBS has stopped. When that took too long, what is wanted now may still have to be started.</summary>
+    private void StopIsDone()
+    {
+        if (_stopStuck)
+        {
+            _stopStuck = false;
+            _due = true;
+            SetStatus(s => s with { StopStuck = false });
+        }
     }
 
     /// <summary>

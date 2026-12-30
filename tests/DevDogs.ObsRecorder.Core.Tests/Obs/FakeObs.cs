@@ -81,6 +81,9 @@ public sealed class FakeObs : IDisposable
     /// </summary>
     public bool WindowHangs { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether a stop is accepted and not done, and everything else is refused after it.</summary>
+    public bool StopHangs { get; set; }
+
     /// <summary>Gets or sets how many frames it has rendered since it started.</summary>
     public int Frames { get; set; } = 5000;
 
@@ -114,6 +117,9 @@ public sealed class FakeObs : IDisposable
         RecordingMode.Paused => "PAUSED",
         _ => "STARTED",
     });
+
+    /// <summary>Ends the recording and tells nobody.</summary>
+    public void EndSilently() => Mode = RecordingMode.Off;
 
     /// <summary>Takes over the scene and recording of an OBS whose link broke.</summary>
     /// <param name="other">The OBS.</param>
@@ -284,6 +290,8 @@ public sealed class FakeObs : IDisposable
                     await Task.Delay(StartTime);
                     await ChangeAsync(StartFails ? RecordingMode.Off : RecordingMode.Recording, StartFails ? "STOPPED" : "STARTED");
                 };
+                break;
+            case "StopRecord" when StopHangs:
                 break;
             case "StopRecord" when Mode != RecordingMode.Off:
                 then = () => ChangeAsync(RecordingMode.Off, "STOPPED");
