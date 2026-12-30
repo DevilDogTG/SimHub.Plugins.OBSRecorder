@@ -100,11 +100,7 @@ public sealed class ProfileTracker
 
         _conditions.Look(formulas, now);
         _firstMovedAt ??= _conditions.ClockMoved ? now : null;
-
-        // A recording that started just before the game counts as going on would begin with the paused scene. With a clock it
-        // does, as in 1.0.0: there a job is often taken in a menu.
-        var goesOnSoon = _conditions.GoesOnSoon && !_conditions.HasClock;
-        _toRecord = _conditions.Records && !(now < _nextFileFrom) && (_toRecord || !goesOnSoon);
+        _toRecord = _conditions.Records && !(now < _nextFileFrom);
         var gameOn = GameIsOn(now);
         HadTimeToFindGame = !Within(_firstAt, GameFoundBy, now);
         _known = _known || (gameOn ? RecordIsSaid(now) : _gameSeenAt is not null || HadTimeToFindGame);

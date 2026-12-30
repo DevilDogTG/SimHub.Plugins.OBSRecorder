@@ -850,7 +850,7 @@ public sealed class RecorderWorker : IDisposable
 
         var (scene, recording) = await LookAsync(connection).ConfigureAwait(false);
         var sounds = await OtherSoundsAsync(connection, wanted.Sounds).ConfigureAwait(false);
-        if ((wanted.Scene is null || scene == wanted.Scene) && recording.Mode == wanted.Recording && sounds.Count == 0)
+        if ((wanted.Scene is null || scene == wanted.Scene) && IsRight(wanted.Recording, recording.Mode) && sounds.Count == 0)
         {
             _log.Info("Watch only: OBS is there.");
             SetStatus(s => s with { Matches = s.Matches + 1 });
@@ -861,6 +861,13 @@ public sealed class RecorderWorker : IDisposable
             SetStatus(s => s with { Differences = s.Differences + 1 });
         }
     }
+
+    /// <summary>Watch only: whether OBS's recording does what the plugin would have it do. One that should be paused need not have begun.</summary>
+    /// <param name="wanted">What it should do.</param>
+    /// <param name="now">What it does.</param>
+    /// <returns><see langword="true"/> when that is right.</returns>
+    private static bool IsRight(RecordingMode wanted, RecordingMode now) =>
+        now == wanted || (wanted == RecordingMode.Paused && now == RecordingMode.Off);
 
     /// <summary>Watch only: the sound sources that are set otherwise than wanted.</summary>
     /// <param name="connection">The connection.</param>

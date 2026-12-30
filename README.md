@@ -20,6 +20,8 @@ SimHub's game chooses the profile, and the profile says what OBS should be doing
   should be doing. SimHub never waits for OBS.
 - **It leaves your own recordings alone.** One that you start in OBS is never paused or stopped. One that you stop yourself
   is not started again before the next one is due, for example with the next job.
+- **A file begins when you drive.** A job that you take or load in a menu is recorded from when the game goes on. Leave it in the menu, and
+  there is no file.
 - **It pauses as soon as the game does**, and goes on once the game has run for 0.3 seconds: loading screens and menus let the
   game run for an instant, which does not belong in the video.
 - **Without a game that has a profile it does nothing.** When you quit the game it goes to the

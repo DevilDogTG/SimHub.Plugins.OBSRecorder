@@ -145,6 +145,8 @@ public partial class SettingsControl : UserControl
             ? "Left alone while the plugin is off"
             : status.Wanted is { Active: false, Known: false }
             ? "Left as it is until the game is found"
+            : status.Wanted.Recording == RecordingMode.Paused && status.Recording == RecordingMode.Off
+            ? Describe(RecordingMode.Off, status.Wanted.Scene) + ", records once the game goes on"
             : Describe(status.Wanted.Recording, status.Wanted.Scene);
         ObsText.Text = status.Recording is { } recording ? Describe(recording, status.Scene ?? "?") : "Unknown";
         var watching = When(status.WatchOnly && !off);

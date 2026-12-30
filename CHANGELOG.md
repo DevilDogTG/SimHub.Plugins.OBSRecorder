@@ -26,7 +26,9 @@ All notable changes to this project are documented here. The format follows
 - **Properties** `Profile`, the profile in use, and `Enabled`.
 
 ### Changed
-- **Your settings become the profile *Trucks*,** with the same scenes and the same behaviour.
+- **A recording begins when the game goes on.** A job taken or loaded in a menu no longer makes a file that begins there, or one of
+  less than a second when you leave it again.
+- **Your settings become the profile *Trucks*,** with the same scenes and the same behaviour but for the point above.
 - **Watch only is switched on once by the update:** the plugin sends OBS nothing until you have seen that it wants the right
   thing and switch it off.
 

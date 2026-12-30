@@ -76,8 +76,8 @@ public class TemplateTests
 
         var states = Enumerable.Range(0, 10).Select(_ => Play(profile, Ac.Live, 0.1)).ToList();
 
-        states.First(s => s.OnJob).Paused.Should().BeFalse();
-        states.FindIndex(s => s.OnJob).Should().BeInRange(2, 4, "it waits for as long as a pause takes to end");
+        // One that is wanted and paused is not started yet (RecordingRulesTests).
+        states.FindIndex(s => s is { OnJob: true, Paused: false }).Should().BeInRange(2, 4, "it waits for as long as a pause takes to end");
         Play(profile, Ac.Pause, 0.1).Should().Be(new DriveState(true, true, true, true), "a pause does not wait");
         Play(profile, Ac.Live, 0.1).Should().Be(new DriveState(true, true, true, true), "nor does it end the recording");
     }

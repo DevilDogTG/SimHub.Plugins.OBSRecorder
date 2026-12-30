@@ -20,9 +20,6 @@ public sealed class ConditionList
     /// <summary>Gets a value indicating whether a recording should be paused.</summary>
     public bool IsPaused { get; private set; }
 
-    /// <summary>Gets a value indicating whether that is so only because what paused it has ended just now.</summary>
-    public bool GoesOnSoon { get; private set; }
-
     /// <summary>Gets a value indicating whether a clock that stands still pauses the recording.</summary>
     public bool HasClock => _all.Any(c => c.Condition.Pauses && c.Condition.StandsStill.Trim().Length > 0);
 
@@ -84,8 +81,7 @@ public sealed class ConditionList
 
         var pausing = _all.Where(IsActive).TakeWhile(c => Recording(c) is null or ActionTypes.Pause).Where(c => c.Condition.Pauses).ToList();
         IsPaused = pausing.Count > 0;
-        GoesOnSoon = IsPaused && pausing.All(c => !c.State.Holds);
-        _goesOnSince = IsPaused && !GoesOnSoon ? null : _goesOnSince ?? now;
+        _goesOnSince = pausing.Any(c => c.State.Holds) ? null : _goesOnSince ?? now;
         Records = Decides(c => Recording(c) is ActionTypes.Record or ActionTypes.DoNotRecord) is { } decides
             && decides.Says(ActionTypes.Recording) == ActionTypes.Record;
     }

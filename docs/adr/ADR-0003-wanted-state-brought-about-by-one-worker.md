@@ -53,6 +53,10 @@ read: what the profile records.
 would, and closes the link; the scene and other recordings stay as they are. When OBS is out of reach it tries once and then says
 that the recording may still run. Turned on again it goes by what is wanted at that moment, and without a game it leaves OBS alone.
 
+**Added 2026-12-30, after a day of real use:**
+- A recording that should be paused and is not open is not started. It starts when the game goes on. Before, a job that was loaded and
+  left in the menu made a file of less than a second.
+
 **Watch only** runs all of this but sends nothing: it logs the wanted state and, three seconds later, whether OBS is there. It
 is on in a new installation.
 

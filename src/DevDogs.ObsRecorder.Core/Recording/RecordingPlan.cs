@@ -28,7 +28,8 @@ public static class RecordingPlan
 {
     /// <summary>
     /// The next step. A recording the plugin did not start is never touched, and one that was stopped in OBS during a job
-    /// is not started again. An OBS whose pause is stuck says paused whatever it does, and refuses to resume. Nothing is
+    /// is not started again. One that should be paused is not started either: it would begin with nothing in it, and stay a file without a
+    /// picture when the game never goes on. An OBS whose pause is stuck says paused whatever it does, and refuses to resume. Nothing is
     /// started or stopped while it is not known whether a job is on.
     /// </summary>
     /// <param name="wanted">What the recording should do.</param>
@@ -48,7 +49,7 @@ public static class RecordingPlan
     {
         if (now == RecordingMode.Off)
         {
-            return wanted == RecordingMode.Off || heldOff || !known ? RecordingStep.None : RecordingStep.Start;
+            return wanted == RecordingMode.Recording && !heldOff && known ? RecordingStep.Start : RecordingStep.None;
         }
 
         if (!own)

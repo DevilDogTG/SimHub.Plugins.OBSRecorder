@@ -16,7 +16,7 @@ public class RecordingRulesTests
     [InlineData(RecordingMode.Recording, RecordingMode.Off, RecordingStep.Start)]
     [InlineData(RecordingMode.Recording, RecordingMode.Recording, RecordingStep.None)]
     [InlineData(RecordingMode.Recording, RecordingMode.Paused, RecordingStep.Resume)]
-    [InlineData(RecordingMode.Paused, RecordingMode.Off, RecordingStep.Start)]
+    [InlineData(RecordingMode.Paused, RecordingMode.Off, RecordingStep.None)]
     [InlineData(RecordingMode.Paused, RecordingMode.Recording, RecordingStep.Pause)]
     [InlineData(RecordingMode.Paused, RecordingMode.Paused, RecordingStep.None)]
     public void Next_OwnRecording_MovesTowardsWanted(RecordingMode wanted, RecordingMode now, RecordingStep step)

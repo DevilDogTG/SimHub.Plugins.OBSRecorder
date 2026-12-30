@@ -99,16 +99,32 @@ public sealed class RecorderWorkerTests : IDisposable
     }
 
     [Fact]
-    public async Task Observe_SenderOpenedWhilePausedInAJob_StartsThenPauses()
+    public async Task Observe_SenderOpenedWhilePausedInAJob_StartsWhenTheGameGoesOn()
     {
         var worker = Start();
         worker.Observe(_jobPaused with { SenderOn = false });
         await UntilAsync(() => worker.Status.Link == LinkState.Connected);
 
         worker.Observe(_jobPaused);
+        await ObsIsAsync(RecordingMode.Off, "Pause");
+        worker.Observe(_onJob);
 
-        await ObsIsAsync(RecordingMode.Paused, "Pause");
-        _obs.Commands.Should().Be("Pause, Start, Pause");
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+        _obs.Commands.Should().Be("Pause, Drive, Start");
+    }
+
+    [Fact]
+    public async Task Observe_JobTakenAndLeftInTheMenu_MakesNoFile()
+    {
+        var worker = Start();
+        worker.Observe(_jobPaused);
+        await ObsIsAsync(RecordingMode.Off, "Pause");
+        worker.Observe(_noGame);
+        await ObsIsAsync(RecordingMode.Off, "Stop");
+
+        _obs.Commands.Should().Be("Pause, Stop");
+        _obs.Recordings.Should().Be(0);
+        worker.Status.Trouble.Should().BeNull();
     }
 
     [Fact]
@@ -524,17 +540,17 @@ public sealed class RecorderWorkerTests : IDisposable
         var worker = Start();
         await UntilAsync(() => worker.Status.PauseStuck);
 
-        worker.Observe(_jobPaused);
-        await ObsIsAsync(RecordingMode.Recording, "Pause");
         worker.Observe(_onJob);
         await ObsIsAsync(RecordingMode.Recording, "Drive");
         worker.Observe(_jobPaused);
         await ObsIsAsync(RecordingMode.Recording, "Pause");
+        worker.Observe(_onJob);
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
         worker.Status.Trouble.Should().Be(RecorderStatus.PauseStuckText);
         worker.Observe(_noGame);
         await ObsIsAsync(RecordingMode.Off, "Stop");
 
-        _obs.Commands.Should().Be("Pause, Start, Drive, Pause, Stop, Stop");
+        _obs.Commands.Should().Be("Drive, Start, Pause, Drive, Stop, Stop");
         Said(RecorderStatus.PauseStuckText).Should().Be(1);
     }
 
@@ -579,6 +595,8 @@ public sealed class RecorderWorkerTests : IDisposable
     public async Task Observe_ResumeRefusedForAnotherReason_IsNotAStuckPause()
     {
         var worker = Start();
+        worker.Observe(_onJob);
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
         worker.Observe(_jobPaused);
         await ObsIsAsync(RecordingMode.Paused, "Pause");
 
@@ -675,14 +693,17 @@ public sealed class RecorderWorkerTests : IDisposable
     }
 
     [Fact]
-    public async Task Observe_NextJobBeginsPausedWhileObsFinishesTheFile_IsRecordedAndNotTakenForAnothers()
+    public async Task Observe_NextJobBeginsPausedWhileObsFinishesTheFile_IsNotTakenForAnothers()
     {
         var worker = await FinishingAsync(TimeSpan.FromMilliseconds(250));
 
         worker.Observe(_jobPaused);
 
-        await ObsIsAsync(RecordingMode.Paused, "Pause");
-        _obs.Commands.Should().Be("Drive, Start, Stop, Pause, Start, Pause");
+        await ObsIsAsync(RecordingMode.Off, "Pause");
+        worker.Observe(_onJob);
+
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
+        _obs.Commands.Should().Be("Drive, Start, Stop, Pause, Drive, Start");
         Said(RecorderStatus.NotOwnText).Should().Be(0);
     }
 
@@ -714,6 +735,8 @@ public sealed class RecorderWorkerTests : IDisposable
         _obs.Dispose();
         _obs = new FakeObs { DropsPauseFor = dropsPauseFor };
         var worker = Start(timings: timings);
+        worker.Observe(_onJob);
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
         worker.Observe(_jobPaused);
         await ObsIsAsync(RecordingMode.Paused, "Pause");
         worker.Observe(_onJob);
@@ -730,7 +753,7 @@ public sealed class RecorderWorkerTests : IDisposable
         worker.Observe(_jobPaused);
 
         await ObsIsAsync(RecordingMode.Paused, "Pause");
-        _obs.Commands.Should().StartWith("Pause, Start, Pause, Drive, Resume, Pause, Pause");
+        _obs.Commands.Should().StartWith("Drive, Start, Pause, Pause, Drive, Resume, Pause, Pause");
         worker.Status.Trouble.Should().BeNull();
     }
 
@@ -745,7 +768,7 @@ public sealed class RecorderWorkerTests : IDisposable
         await Task.Delay(500, TestContext.Current.CancellationToken);
 
         _obs.Commands.Should().Be(commands);
-        commands.Should().Be("Pause, Start, Pause, Drive, Resume, " + string.Join(", ", Enumerable.Repeat("Pause", 10)));
+        commands.Should().Be("Drive, Start, Pause, Pause, Drive, Resume, " + string.Join(", ", Enumerable.Repeat("Pause", 10)));
         worker.Status.Trouble.Should().Be("OBS did not report that its recording did pause.");
     }
 
@@ -773,6 +796,8 @@ public sealed class RecorderWorkerTests : IDisposable
     public async Task Observe_PausedAgainBeforeALateResume_IsPaused()
     {
         var worker = Start();
+        worker.Observe(_onJob);
+        await ObsIsAsync(RecordingMode.Recording, "Drive");
         worker.Observe(_jobPaused);
         await ObsIsAsync(RecordingMode.Paused, "Pause");
 
