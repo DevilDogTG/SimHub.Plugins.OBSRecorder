@@ -307,6 +307,7 @@ public sealed class RecorderWorker : IDisposable
         }
 
         _log.Info("Turned off: OBS is left alone.");
+        _sound.StopLooking();
         SetStatus(s => s with
         {
             Link = LinkState.Off,
@@ -402,7 +403,6 @@ public sealed class RecorderWorker : IDisposable
 
         _ended = false;
         _overdue = null;
-        _sound.StartLink();
         connection.RecordingChanged += change =>
         {
             _changes.Enqueue(change);
@@ -411,6 +411,7 @@ public sealed class RecorderWorker : IDisposable
         _ = connection.Closed.ContinueWith(_ => _wake.Set(), TaskScheduler.Default);
 
         await GreetAsync(connection, options).ConfigureAwait(false);
+        await _sound.StartLinkAsync(connection, _stop.Token).ConfigureAwait(false);
         _due = CurrentWanted().Wanted.Active || _own is not null || _sound.Changed.Count > 0;
         while (CurrentOptions().Version == optionsVersion)
         {
@@ -454,6 +455,7 @@ public sealed class RecorderWorker : IDisposable
             }
 
             await LookAsync(connection).ConfigureAwait(false);
+            await _sound.LookAsync(connection, _stop.Token).ConfigureAwait(false);
             await _wake.WaitAsync(_timings.Look, _stop.Token).ConfigureAwait(false);
         }
     }

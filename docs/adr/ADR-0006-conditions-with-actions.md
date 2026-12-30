@@ -40,6 +40,10 @@ Option C.
   plugin changed it. A scene always has a next one that is right, but a microphone that a pause muted has none, and nobody sees that it
   is still muted. What to put back is saved, so it survives a SimHub that is closed in the pause; after 12 hours it is forgotten. What
   the user has changed meanwhile is not touched.
+- **What was put back is put back again when a restarted OBS lost that** (added 2026-12-30). An OBS that does not close properly can come back
+  with an older state, and then the microphone is muted though the pause is long over. The plugin looks at what it has put back while the
+  link is up, and forgets it when someone changes it. OBS was restarted when it has rendered fewer frames than before; when only the
+  link was gone, a muted microphone was muted by the user and stays so.
 - **Sound is set when what is wanted for a source changes and on a new link**, not at each change of something else, so that a hand on
   OBS's mixer wins until then. It changes with the scene: after a pause or a stop, before a start or a resume.
 - **Only OBS's sound sources.** OBS's protocol has nothing for Windows' output device.

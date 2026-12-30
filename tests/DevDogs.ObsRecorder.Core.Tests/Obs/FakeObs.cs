@@ -81,6 +81,9 @@ public sealed class FakeObs : IDisposable
     /// </summary>
     public bool WindowHangs { get; set; }
 
+    /// <summary>Gets or sets how many frames it has rendered since it started.</summary>
+    public int Frames { get; set; } = 5000;
+
     private bool Finishing => Mode == RecordingMode.Off && DateTime.UtcNow - _stoppedAt < StopLag;
 
     public string Scene { get; set; } = "Stop";
@@ -246,6 +249,9 @@ public sealed class FakeObs : IDisposable
                 break;
             case "GetVersion":
                 data["obsVersion"] = "32.0.1";
+                break;
+            case "GetStats":
+                data["renderTotalFrames"] = Frames;
                 break;
             case "GetSceneList":
                 data["scenes"] = new JArray(Scenes.Select(s => new JObject { ["sceneName"] = s }));

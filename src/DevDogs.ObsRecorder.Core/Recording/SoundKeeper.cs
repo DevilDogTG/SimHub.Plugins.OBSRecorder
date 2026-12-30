@@ -19,6 +19,10 @@ internal sealed class SoundKeeper
     private readonly Action<IReadOnlyList<ChangedSound>> _remember;
     private readonly IRecorderLog _log;
     private readonly HashSet<SoundSetting> _done = [];
+
+    // What the plugin has put back and nobody has changed since: an OBS that did not close properly may come back without that.
+    private readonly List<ChangedSound> _putBack = [];
+    private double? _frames;
     private volatile IReadOnlyList<ChangedSound> _changed;
 
     /// <summary>
@@ -40,8 +44,59 @@ internal sealed class SoundKeeper
     /// <summary>Gets what is to be put back; read from any thread.</summary>
     public IReadOnlyList<ChangedSound> Changed => _changed;
 
-    /// <summary>Notes that the link is new: OBS may have been restarted since.</summary>
-    public void StartLink() => _done.Clear();
+    /// <summary>
+    /// Notes that the link is new. When OBS was restarted and came back with a source as the plugin had set it, though that was put
+    /// back, the plugin still has to put it back. When only the link was gone, someone has set it so: then it stays.
+    /// </summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="cancellationToken">Ends it.</param>
+    /// <returns>A task that completes when it is known.</returns>
+    public async Task StartLinkAsync(ObsConnection connection, CancellationToken cancellationToken)
+    {
+        _done.Clear();
+        var before = _frames;
+        _frames = _putBack.Count == 0 ? null : await connection.GetFramesAsync(cancellationToken).ConfigureAwait(false);
+        if (!(_frames < before))
+        {
+            return;
+        }
+
+        foreach (var putBack in _putBack.ToList())
+        {
+            var now = await ReadAsync(connection, putBack, cancellationToken).ConfigureAwait(false);
+            if (now is { } value && DateTime.UtcNow - putBack.ChangedAtUtc <= Longest && Set(putBack).Is(value))
+            {
+                _log.Info($"Sound: OBS came back with {Set(putBack)}, as this plugin had it before.");
+                Remember(_changed.Append(putBack));
+            }
+
+            _putBack.Remove(putBack);
+        }
+    }
+
+    /// <summary>Forgets what was put back: from now on nobody looks whether it is changed.</summary>
+    public void StopLooking() => _putBack.Clear();
+
+    /// <summary>Looks whether what was put back is still so. What someone has changed since is theirs, also after OBS was restarted.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="cancellationToken">Ends it.</param>
+    /// <returns>A task that completes when it is known.</returns>
+    public async Task LookAsync(ObsConnection connection, CancellationToken cancellationToken)
+    {
+        if (_putBack.Count > 0)
+        {
+            _frames = await connection.GetFramesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        foreach (var putBack in _putBack.ToList())
+        {
+            var now = await ReadAsync(connection, putBack, cancellationToken).ConfigureAwait(false);
+            if (now is not { } value || !Before(putBack).Is(value))
+            {
+                _putBack.Remove(putBack);
+            }
+        }
+    }
 
     /// <summary>
     /// Brings the sound to what is wanted. When it is there already, OBS is not asked.
@@ -92,6 +147,7 @@ internal sealed class SoundKeeper
         CancellationToken cancellationToken)
     {
         var now = await connection.GetSoundAsync(setting.Kind, setting.Source, cancellationToken).ConfigureAwait(false);
+        _putBack.RemoveAll(c => (c.Kind, c.Source) == (setting.Kind, setting.Source)); // it is changed again, or was by the user
         var before = _changed.FirstOrDefault(c => (c.Kind, c.Source) == (setting.Kind, setting.Source));
         if (setting.Is(now) && before is null)
         {
@@ -121,14 +177,15 @@ internal sealed class SoundKeeper
         ChangedSound changed,
         CancellationToken cancellationToken)
     {
-        var before = new SoundSetting(changed.Kind, changed.Source, changed.Before);
+        var before = Before(changed);
         try
         {
             var now = await connection.GetSoundAsync(changed.Kind, changed.Source, cancellationToken).ConfigureAwait(false);
-            if (new SoundSetting(changed.Kind, changed.Source, changed.Set).Is(now) && !before.Is(now))
+            if (Set(changed).Is(now) && !before.Is(now))
             {
                 await connection.SetSoundAsync(before, cancellationToken).ConfigureAwait(false);
                 _log.Info($"Sound: {before}, as before.");
+                _putBack.Add(changed);
             }
         }
         catch (ObsException ex) when (ex.Failure == ObsFailure.Refused)
@@ -137,6 +194,36 @@ internal sealed class SoundKeeper
         }
 
         Remember(_changed.Where(c => c != changed));
+    }
+
+    /// <summary>How a source was before the plugin changed it.</summary>
+    /// <param name="changed">What the plugin did.</param>
+    /// <returns>The setting.</returns>
+    private static SoundSetting Before(ChangedSound changed) => new(changed.Kind, changed.Source, changed.Before);
+
+    /// <summary>How the plugin had set a source.</summary>
+    /// <param name="changed">What the plugin did.</param>
+    /// <returns>The setting.</returns>
+    private static SoundSetting Set(ChangedSound changed) => new(changed.Kind, changed.Source, changed.Set);
+
+    /// <summary>Reads how a source is now.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="changed">Which source, and what of it.</param>
+    /// <param name="cancellationToken">Ends it.</param>
+    /// <returns>The value, or <see langword="null"/> when OBS does not have the source any more.</returns>
+    private static async Task<double?> ReadAsync(
+        ObsConnection connection,
+        ChangedSound changed,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await connection.GetSoundAsync(changed.Kind, changed.Source, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ObsException ex) when (ex.Failure == ObsFailure.Refused)
+        {
+            return null;
+        }
     }
 
     /// <summary>Keeps what is to be put back.</summary>

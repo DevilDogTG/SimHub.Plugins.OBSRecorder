@@ -90,7 +90,8 @@ formula and what OBS should do while it says yes. For example:
   source is, -20 is quiet. A condition can have as many of these as you want.
 - **Sound goes back by itself.** When no active condition decides a source any more, it gets back what it had before the plugin
   changed it: *Paused* mutes the mic, and nothing else is needed to turn it on again. The same when the game closes, when you turn the
-  plugin off, and after a SimHub restart. What you change in OBS meanwhile stays as you set it.
+  plugin off, and after a SimHub restart. What you change in OBS meanwhile stays as you set it. An OBS that did not close properly may come
+  back with the mic still muted from the last pause; the plugin sees that and puts it back too.
 - **To change where the sound comes from,** mute one source and unmute another. Windows' own output device is out of OBS's reach, so
   the plugin cannot switch that.
 - **for ... s** makes a condition active for that long each time its formula begins to say yes, whatever it says after that. Empty: for

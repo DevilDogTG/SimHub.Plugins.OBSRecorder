@@ -138,6 +138,17 @@ public sealed class ObsConnection : IDisposable
     }
 
     /// <summary>
+    /// How many frames OBS has rendered since it started: a lower number than before means that it was restarted.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The number, or <see langword="null"/> when OBS does not say.</returns>
+    public async Task<double?> GetFramesAsync(CancellationToken cancellationToken)
+    {
+        var data = await RequestAsync("GetStats", null, cancellationToken).ConfigureAwait(false);
+        return (double?)data["renderTotalFrames"];
+    }
+
+    /// <summary>
     /// The names of the scenes in OBS's open scene collection.
     /// </summary>
     /// <param name="cancellationToken">Cancels the request.</param>

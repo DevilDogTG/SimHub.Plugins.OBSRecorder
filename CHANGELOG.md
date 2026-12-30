@@ -24,6 +24,7 @@ All notable changes to this project are documented here. The format follows
 - **OFF and ON on top of the page,** with how the plugin is doing beside it. Off ends a recording that the plugin started and
   leaves OBS alone until you turn it on again.
 - **Properties** `Profile`, the profile in use, and `Enabled`.
+- **A mic that was muted for a pause is unmuted again** also when OBS did not close properly and comes back with it still muted.
 
 ### Changed
 - **A recording begins when the game goes on.** A job taken or loaded in a menu no longer makes a file that begins there, or one of

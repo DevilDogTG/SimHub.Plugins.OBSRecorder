@@ -272,6 +272,87 @@ public sealed class SoundTests : IDisposable
         await UntilAsync(() => _obs.Sounds["Mic"].Muted);
     }
 
+    /// <summary>Mutes the mic for a while and puts it back, breaks the link, and lets an OBS answer in which the mic is muted.</summary>
+    /// <param name="frames">How many frames that OBS has rendered.</param>
+    private async Task MutedAfterALostLinkAsync(int frames)
+    {
+        Start();
+        Observe(_playing, _micMuted);
+        await UntilAsync(() => _obs.Sounds["Mic"].Muted);
+        Observe(_playing);
+        await UntilAsync(() => _kept.Count == 0);
+        await AWhileAsync();
+        var port = _obs.Port;
+        _obs.Dispose();
+
+        _obs = new FakeObs(port) { Frames = frames };
+        _obs.Sounds["Mic"] = (true, 0);
+        await UntilAsync(() => _obs.Connections > 0);
+        await AWhileAsync();
+    }
+
+    [Fact]
+    public async Task Sound_ObsComesBackWithTheMuteThatWasPutBack_IsPutBackAgain()
+    {
+        await MutedAfterALostLinkAsync(frames: 10);
+
+        _obs.Sounds["Mic"].Muted.Should().BeFalse();
+        _kept.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Sound_MutedByHandWhileOnlyTheLinkWasGone_StaysMuted()
+    {
+        await MutedAfterALostLinkAsync(frames: 6000);
+
+        _obs.Sounds["Mic"].Muted.Should().BeTrue();
+        _obs.Commands.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Sound_MutedByHandBeforeObsIsRestarted_StaysMuted()
+    {
+        Start();
+        Observe(_playing, _micMuted);
+        await UntilAsync(() => _obs.Sounds["Mic"].Muted);
+        Observe(_playing);
+        await UntilAsync(() => _kept.Count == 0);
+        _obs.Sounds["Mic"] = (true, 0);
+        await AWhileAsync();
+        var port = _obs.Port;
+        _obs.Dispose();
+
+        _obs = new FakeObs(port) { Frames = 10 };
+        _obs.Sounds["Mic"] = (true, 0);
+        await UntilAsync(() => _obs.Connections > 0);
+        await AWhileAsync();
+
+        _obs.Commands.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Sound_ObsComesBackMutedInTheNextPause_GoesBackAfterIt()
+    {
+        Start();
+        Observe(_playing, _micMuted);
+        await UntilAsync(() => _obs.Sounds["Mic"].Muted);
+        Observe(_playing);
+        await UntilAsync(() => _kept.Count == 0);
+        await AWhileAsync();
+        var port = _obs.Port;
+        _obs.Dispose();
+        Observe(_playing, _micMuted);
+
+        _obs = new FakeObs(port) { Frames = 10 };
+        _obs.Sounds["Mic"] = (true, 0);
+        await UntilAsync(() => _kept.Count == 1);
+        await AWhileAsync();
+        _obs.Sounds["Mic"].Muted.Should().BeTrue();
+        Observe(_playing);
+
+        await UntilAsync(() => !_obs.Sounds["Mic"].Muted);
+    }
+
     [Fact]
     public async Task Sound_WatchOnly_IsComparedAndNotSent()
     {
